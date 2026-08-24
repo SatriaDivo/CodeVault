@@ -1,0 +1,37 @@
+use crate::db::connection::DbState;
+use crate::db::queries::{
+    get_dashboard_stats as query_dashboard_stats, get_project_detail as query_project_detail,
+    get_projects as query_projects,
+};
+use crate::models::{DashboardStats, ProjectDetail, ProjectFilter, ProjectSort, ProjectSummary};
+use tauri::{command, State};
+
+#[command]
+pub fn get_projects(
+    state: State<'_, DbState>,
+    filter: Option<ProjectFilter>,
+    sort: Option<ProjectSort>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+) -> Result<Vec<ProjectSummary>, String> {
+    let conn = state.lock().map_err(|e| e.to_string())?;
+    query_projects(&conn, filter, sort, limit, offset).map_err(|e| e.to_string())
+}
+
+#[command]
+pub fn get_project_detail(
+    state: State<'_, DbState>,
+    project_id: String,
+) -> Result<Option<ProjectDetail>, String> {
+    let conn = state.lock().map_err(|e| e.to_string())?;
+    query_project_detail(&conn, &project_id).map_err(|e| e.to_string())
+}
+
+#[command]
+pub fn get_dashboard_stats(
+    state: State<'_, DbState>,
+    path_prefix: Option<String>,
+) -> Result<DashboardStats, String> {
+    let conn = state.lock().map_err(|e| e.to_string())?;
+    query_dashboard_stats(&conn, path_prefix).map_err(|e| e.to_string())
+}

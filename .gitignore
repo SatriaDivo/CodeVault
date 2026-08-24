@@ -1,0 +1,37 @@
+# Node.js / Frontend dependencies
+node_modules/
+dist/
+dist-ssr/
+.eslintcache
+*.local
+
+# Tauri / Rust (Backend)
+src-tauri/target/
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Environment Variables
+.env
+.env.*.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+cargo-debug.log*
+
+# Antigravity / Agent configs
+.agents/

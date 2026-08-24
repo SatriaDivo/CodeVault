@@ -1,0 +1,40 @@
+use rusqlite::{Connection, Result};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+pub type DbState = Arc<Mutex<Connection>>;
+
+pub fn get_db_path() -> PathBuf {
+    let mut dir = dirs_or_fallback();
+    dir.push("com.codevault.app");
+    if !dir.exists() {
+        let _ = std::fs::create_dir_all(&dir);
+    }
+    dir.push("codevault.db");
+    dir
+}
+
+fn dirs_or_fallback() -> PathBuf {
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        PathBuf::from(appdata)
+    } else if let Some(home) = std::env::var_os("USERPROFILE") {
+        PathBuf::from(home).join(".config")
+    } else {
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    }
+}
+
+pub fn init_db() -> Result<Connection> {
+    let db_path = get_db_path();
+    let conn = Connection::open(db_path)?;
+    
+    // Configure SQLite for high concurrency & performance
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA foreign_keys = ON;
+         PRAGMA busy_timeout = 5000;"
+    )?;
+    
+    Ok(conn)
+}

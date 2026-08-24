@@ -1,0 +1,104 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-win32-bg text-win32-text font-sans text-win32;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+}
+
+@layer utilities {
+  .win32-border {
+    border-top: 1px solid theme('colors.win32.borderLight');
+    border-left: 1px solid theme('colors.win32.borderLight');
+    border-right: 1px solid theme('colors.win32.borderDarker');
+    border-bottom: 1px solid theme('colors.win32.borderDarker');
+  }
+
+  .win32-border-inset {
+    border-top: 1px solid theme('colors.win32.borderDarker');
+    border-left: 1px solid theme('colors.win32.borderDarker');
+    border-right: 1px solid theme('colors.win32.borderLight');
+    border-bottom: 1px solid theme('colors.win32.borderLight');
+  }
+
+  .win32-border-flat {
+    border: 1px solid theme('colors.win32.borderDark');
+  }
+
+  .win32-button {
+    @apply bg-win32-bg text-win32-text px-3 py-[2px] cursor-default select-none outline-none;
+    border-top: 1px solid theme('colors.win32.borderLight');
+    border-left: 1px solid theme('colors.win32.borderLight');
+    border-right: 1px solid theme('colors.win32.borderDarker');
+    border-bottom: 1px solid theme('colors.win32.borderDarker');
+  }
+
+  .win32-button:active {
+    border-top: 1px solid theme('colors.win32.borderDarker');
+    border-left: 1px solid theme('colors.win32.borderDarker');
+    border-right: 1px solid theme('colors.win32.borderLight');
+    border-bottom: 1px solid theme('colors.win32.borderLight');
+    padding-top: calc(2px + 1px);
+    padding-left: calc(0.75rem + 1px);
+    padding-right: calc(0.75rem - 1px);
+    padding-bottom: calc(2px - 1px);
+  }
+
+  .win32-header {
+    @apply bg-win32-bg text-win32-text px-1 py-[2px] cursor-default select-none text-xs font-normal;
+    border-top: 1px solid theme('colors.win32.borderLight');
+    border-left: 1px solid theme('colors.win32.borderLight');
+    border-right: 1px solid theme('colors.win32.borderDarker');
+    border-bottom: 1px solid theme('colors.win32.borderDarker');
+  }
+}
+
+/* Custom scrollbars mimicking Win32 */
+::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+  background-color: #F0F0F0;
+  border-left: 1px solid #A0A0A0;
+}
+
+::-webkit-scrollbar-track {
+  background: repeating-linear-gradient(45deg, #E0E0E0, #E0E0E0 2px, #F0F0F0 2px, #F0F0F0 4px);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #C0C0C0;
+  border-top: 1px solid #FFFFFF;
+  border-left: 1px solid #FFFFFF;
+  border-right: 1px solid #696969;
+  border-bottom: 1px solid #696969;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: #A0A0A0;
+}
+
+::-webkit-scrollbar-button {
+  display: block;
+  background-color: #F0F0F0;
+  border-top: 1px solid #FFFFFF;
+  border-left: 1px solid #FFFFFF;
+  border-right: 1px solid #696969;
+  border-bottom: 1px solid #696969;
+}
+
+/* Selection behavior */
+.selectable-text {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Scan progress bar animation */
+@keyframes marquee {
+  0% { background-position: 0 0; }
+  100% { background-position: 16px 0; }
+}
