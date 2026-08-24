@@ -125,6 +125,22 @@ export const Win32TopPanel: React.FC<Win32TopPanelProps> = ({ scanRoots, stats, 
           )}
         </div>
 
+        {/* Cache Results */}
+        {stats && stats.global_caches && stats.global_caches.length > 0 && (
+          <div className="flex flex-col justify-center border-l border-win32-borderDarker pl-3 ml-2 min-w-0">
+             <table className="text-win32 w-full" style={{ borderSpacing: 0 }}>
+              <tbody>
+                {stats.global_caches.map((c, idx) => (
+                  <tr key={idx} title={c.path}>
+                    <td className="text-win32-borderDarker pr-2 whitespace-nowrap">{c.name}:</td>
+                    <td className="font-bold text-right">{formatSize(c.size_bytes)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
         {/* Right: Branding */}
         <div className="flex items-center pl-2 pr-1 border-l border-win32-borderDarker ml-2 flex-shrink-0">
           <div className="flex items-center gap-[6px] border border-[#E0CC88] bg-[#FFF8DD] px-2 py-1">

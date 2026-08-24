@@ -82,6 +82,19 @@ pub struct ProjectDetail {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GlobalCache {
+    pub name: String,
+    pub path: String,
+    pub size_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DuplicateDependency {
+    pub package_name: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DashboardStats {
     pub total_projects: i64,
     pub total_storage_bytes: i64,
@@ -89,6 +102,8 @@ pub struct DashboardStats {
     pub inactive_projects_count: i64,
     pub archive_candidates_count: i64,
     pub language_distribution: Vec<LanguageCount>,
+    pub global_caches: Vec<GlobalCache>,
+    pub duplicate_dependencies: Vec<DuplicateDependency>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

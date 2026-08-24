@@ -33,5 +33,11 @@ pub fn get_dashboard_stats(
     path_prefix: Option<String>,
 ) -> Result<DashboardStats, String> {
     let conn = state.lock().map_err(|e| e.to_string())?;
-    query_dashboard_stats(&conn, path_prefix).map_err(|e| e.to_string())
+    let mut stats = query_dashboard_stats(&conn, path_prefix).map_err(|e| e.to_string())?;
+    
+    // Enrich with global caches and duplicates
+    stats.global_caches = crate::engines::analyzer::cache_analyzer::analyze_global_caches();
+    stats.duplicate_dependencies = crate::engines::analyzer::cache_analyzer::analyze_duplicate_dependencies(&conn);
+    
+    Ok(stats)
 }

@@ -481,6 +481,8 @@ pub fn get_dashboard_stats(conn: &Connection, path_prefix: Option<String>) -> Re
         inactive_projects_count,
         archive_candidates_count,
         language_distribution,
+        global_caches: vec![],
+        duplicate_dependencies: vec![],
     })
 }
 

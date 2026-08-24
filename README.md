@@ -315,8 +315,8 @@ Before performing cleanup, the application should provide enough information for
 * [x] Project archive
 * [x] Project restore
 * [x] Archive compression
-* [ ] Package cache analysis
-* [ ] Duplicate dependency detection
+* [x] Package cache analysis
+* [x] Duplicate dependency detection
 * [ ] Advanced storage analytics
 * [ ] Scheduled workspace scans
 * [x] Cleanup history
