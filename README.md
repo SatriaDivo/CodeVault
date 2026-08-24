@@ -303,33 +303,6 @@ Before performing cleanup, the application should provide enough information for
 
 ---
 
-## 🗺️ Roadmap
-
-* [x] Workspace scanning
-* [x] Project detection
-* [x] Project ecosystem identification
-* [x] Storage analysis
-* [x] Basic cleanup recommendations
-* [x] Advanced activity scoring
-* [x] Smart cleanup execution
-* [x] Project archive
-* [x] Project restore
-* [x] Archive compression
-* [x] Package cache analysis
-* [x] Duplicate dependency detection
-* [x] Advanced storage analytics
-* [x] Scheduled workspace scans
-* [x] Cleanup history
-* [x] Configurable cleanup policies
-
----
-
-## 📸 Screenshots
-
-> Screenshots will be added as the interface develops.
-
----
-
 ## 🤝 Contributing
 
 Contributions, ideas, bug reports, and feature requests are welcome.
