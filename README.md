@@ -317,10 +317,10 @@ Before performing cleanup, the application should provide enough information for
 * [x] Archive compression
 * [x] Package cache analysis
 * [x] Duplicate dependency detection
-* [ ] Advanced storage analytics
-* [ ] Scheduled workspace scans
+* [x] Advanced storage analytics
+* [x] Scheduled workspace scans
 * [x] Cleanup history
-* [ ] Configurable cleanup policies
+* [x] Configurable cleanup policies
 
 ---
 
