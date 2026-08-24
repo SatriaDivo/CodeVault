@@ -189,3 +189,33 @@ pub struct ProjectSort {
     pub field: String, // "size" | "score" | "name" | "recent"
     pub order: String, // "asc" | "desc"
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnvKindSize {
+    pub kind: String,
+    pub total_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectTypeSize {
+    pub project_type: String,
+    pub total_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorageAnalytics {
+    pub total_disk_used_bytes: i64,
+    pub total_env_used_bytes: i64,
+    pub top_environments: Vec<EnvKindSize>,
+    pub project_types_storage: Vec<ProjectTypeSize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CleanupPolicy {
+    pub id: String,
+    pub name: String,
+    pub condition_days_inactive: i64,
+    pub target_env_kind: String, // e.g. "node_modules", "target", "venv", or "ALL"
+    pub auto_delete: bool,
+    pub created_at: i64,
+}

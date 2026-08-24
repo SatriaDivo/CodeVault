@@ -585,3 +585,114 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
     )?;
     Ok(())
 }
+
+pub fn get_storage_analytics(conn: &Connection) -> Result<crate::models::StorageAnalytics> {
+    // Total space
+    let total_disk_used_bytes: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(total_size_bytes), 0) FROM projects WHERE is_archived = 0",
+        [],
+        |row| row.get(0),
+    )?;
+
+    let total_env_used_bytes: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(env_size_bytes), 0) FROM projects WHERE is_archived = 0",
+        [],
+        |row| row.get(0),
+    )?;
+
+    // Top environments
+    let mut stmt = conn.prepare(
+        "SELECT kind, SUM(size_bytes) as total_size 
+         FROM environments 
+         GROUP BY kind 
+         ORDER BY total_size DESC 
+         LIMIT 10"
+    )?;
+    
+    let env_rows = stmt.query_map([], |row| {
+        Ok(crate::models::EnvKindSize {
+            kind: row.get(0)?,
+            total_bytes: row.get(1)?,
+        })
+    })?;
+
+    let mut top_environments = Vec::new();
+    for r in env_rows {
+        top_environments.push(r?);
+    }
+
+    // Project types space
+    let mut stmt = conn.prepare("SELECT project_types, total_size_bytes FROM projects WHERE is_archived = 0")?;
+    let proj_rows = stmt.query_map([], |row| {
+        let types_str: String = row.get(0)?;
+        let size: i64 = row.get(1)?;
+        Ok((types_str, size))
+    })?;
+
+    let mut lang_map: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for r in proj_rows {
+        let (types_str, size) = r?;
+        let types: Vec<String> = serde_json::from_str(&types_str).unwrap_or_default();
+        for t in types {
+            *lang_map.entry(t).or_insert(0) += size;
+        }
+    }
+
+    let mut project_types_storage: Vec<crate::models::ProjectTypeSize> = lang_map
+        .into_iter()
+        .map(|(project_type, total_bytes)| crate::models::ProjectTypeSize {
+            project_type,
+            total_bytes,
+        })
+        .collect();
+
+    project_types_storage.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes));
+
+    Ok(crate::models::StorageAnalytics {
+        total_disk_used_bytes,
+        total_env_used_bytes,
+        top_environments,
+        project_types_storage,
+    })
+}
+
+pub fn get_cleanup_policies(conn: &Connection) -> Result<Vec<crate::models::CleanupPolicy>> {
+    let mut stmt = conn.prepare("SELECT id, name, condition_days_inactive, target_env_kind, auto_delete, created_at FROM cleanup_policies")?;
+    let rows = stmt.query_map([], |row| {
+        Ok(crate::models::CleanupPolicy {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            condition_days_inactive: row.get(2)?,
+            target_env_kind: row.get(3)?,
+            auto_delete: row.get::<_, i64>(4)? == 1,
+            created_at: row.get(5)?,
+        })
+    })?;
+
+    let mut policies = Vec::new();
+    for r in rows {
+        policies.push(r?);
+    }
+    Ok(policies)
+}
+
+pub fn add_cleanup_policy(conn: &Connection, policy: &crate::models::CleanupPolicy) -> Result<()> {
+    conn.execute(
+        "INSERT INTO cleanup_policies (id, name, condition_days_inactive, target_env_kind, auto_delete, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            policy.id,
+            policy.name,
+            policy.condition_days_inactive,
+            policy.target_env_kind,
+            if policy.auto_delete { 1 } else { 0 },
+            policy.created_at
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn delete_cleanup_policy(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM cleanup_policies WHERE id = ?1", params![id])?;
+    Ok(())
+}

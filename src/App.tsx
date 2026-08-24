@@ -8,6 +8,7 @@ import { TreeViewTab } from './pages/TreeViewTab';
 import { FileViewTab } from './pages/FileViewTab';
 import { CleanupPage } from './pages/CleanupPage';
 import { ArchivePage } from './pages/ArchivePage';
+import { AnalyticsTab } from './pages/AnalyticsTab';
 import { SettingsPage } from './pages/SettingsPage';
 import {
   ProjectSummary,
@@ -229,7 +230,7 @@ export function App() {
                 <ArchivePage 
                   archives={archives} 
                   onOpenRestoreModal={(arc) => {
-                    setDialogMessage(Are you sure you want to restore  to ?);
+                    setDialogMessage(`Are you sure you want to restore to ${arc.original_path}?`);
                     setDialogOnConfirm(() => async () => {
                       try {
                         const tokenData = await tauriInvoke('create_confirmation_token', {
@@ -255,6 +256,11 @@ export function App() {
                     setDialogOpen(true);
                   }} 
                 />
+             </div>
+          )}
+          {activeTab === 'analytics' && (
+             <div className="p-2 h-full overflow-y-auto">
+                <AnalyticsTab />
              </div>
           )}
           {activeTab === 'settings' && (

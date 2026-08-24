@@ -16,6 +16,7 @@ pub fn run() {
     // 2. Build Tauri application
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(db_state)
         .invoke_handler(tauri::generate_handler![
             commands::scan::start_scan,
@@ -28,11 +29,15 @@ pub fn run() {
             commands::cleanup::get_recommendations,
             commands::cleanup::create_confirmation_token,
             commands::cleanup::execute_cleanup,
+            commands::cleanup::get_cleanup_policies,
+            commands::cleanup::add_cleanup_policy,
+            commands::cleanup::delete_cleanup_policy,
             commands::archive::create_archive,
             commands::archive::get_archives,
             commands::archive::restore_project,
             commands::settings::get_settings,
             commands::settings::set_setting,
+            commands::analytics::get_storage_analytics,
         ])
         .setup(|app| {
             #[cfg(debug_assertions)]
@@ -42,6 +47,9 @@ pub fn run() {
                     let _ = window.show();
                 }
             }
+            
+            engines::scheduler::start_scheduler(app.handle().clone());
+            
             Ok(())
         })
         .run(tauri::generate_context!())

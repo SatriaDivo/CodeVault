@@ -135,10 +135,20 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             updated_at INTEGER NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS cleanup_policies (
+            id                      TEXT PRIMARY KEY,
+            name                    TEXT NOT NULL,
+            condition_days_inactive INTEGER NOT NULL,
+            target_env_kind         TEXT NOT NULL,
+            auto_delete             INTEGER NOT NULL DEFAULT 0,
+            created_at              INTEGER NOT NULL
+        );
+
         -- Seed initial default settings if empty
         INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES
             ('archive_destination', '', strftime('%s', 'now')),
-            ('scan_threads', '4', strftime('%s', 'now')),
+            ('scanner_threads', '4', strftime('%s', 'now')),
+            ('auto_scan_interval', 'never', strftime('%s', 'now')),
             ('auto_recompute_scores', 'true', strftime('%s', 'now'));
         "
     )?;

@@ -64,3 +64,35 @@ pub fn execute_cleanup(
 
     Ok(result)
 }
+
+#[command]
+pub fn get_cleanup_policies(state: State<'_, DbState>) -> Result<Vec<crate::models::CleanupPolicy>, String> {
+    let conn = state.lock().map_err(|e| e.to_string())?;
+    crate::db::queries::get_cleanup_policies(&conn).map_err(|e| e.to_string())
+}
+
+#[command]
+pub fn add_cleanup_policy(
+    state: State<'_, DbState>,
+    name: String,
+    condition_days_inactive: i64,
+    target_env_kind: String,
+    auto_delete: bool,
+) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| e.to_string())?;
+    let policy = crate::models::CleanupPolicy {
+        id: ulid::Ulid::new().to_string(),
+        name,
+        condition_days_inactive,
+        target_env_kind,
+        auto_delete,
+        created_at: Utc::now().timestamp(),
+    };
+    crate::db::queries::add_cleanup_policy(&conn, &policy).map_err(|e| e.to_string())
+}
+
+#[command]
+pub fn delete_cleanup_policy(state: State<'_, DbState>, id: String) -> Result<(), String> {
+    let conn = state.lock().map_err(|e| e.to_string())?;
+    crate::db::queries::delete_cleanup_policy(&conn, &id).map_err(|e| e.to_string())
+}

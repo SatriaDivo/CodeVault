@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type TabId = 'tree' | 'files' | 'cleanup' | 'archive' | 'settings';
+export type TabId = 'tree' | 'files' | 'cleanup' | 'analytics' | 'archive' | 'settings';
 
 interface Win32TabsProps {
   activeTab: TabId;
@@ -12,6 +12,7 @@ export const Win32Tabs: React.FC<Win32TabsProps> = ({ activeTab, onChange }) => 
     { id: 'tree', label: 'Tree View' },
     { id: 'files', label: 'File View' },
     { id: 'cleanup', label: 'Cleanup' },
+    { id: 'analytics', label: 'Analytics' },
     { id: 'archive', label: 'Archives' },
     { id: 'settings', label: 'Settings' },
   ];

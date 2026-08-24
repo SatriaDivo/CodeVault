@@ -62,6 +62,8 @@ export interface DashboardStats {
   inactive_projects_count: number;
   archive_candidates_count: number;
   language_distribution: LanguageCount[];
+  global_caches: any[];
+  duplicate_dependencies: any[];
 }
 
 export interface Recommendation {
@@ -106,9 +108,35 @@ export interface ArchiveRecord {
 
 export interface RestoreOutcome {
   archive_id: string;
-  outcome: 'success' | 'partial' | 'failed';
+  outcome: string; // "success" | "partial" | "failed"
   warnings: string[];
-  error_message?: string;
+  error_message: string | null;
+}
+
+export interface EnvKindSize {
+  kind: string;
+  total_bytes: number;
+}
+
+export interface ProjectTypeSize {
+  project_type: string;
+  total_bytes: number;
+}
+
+export interface StorageAnalytics {
+  total_disk_used_bytes: number;
+  total_env_used_bytes: number;
+  top_environments: EnvKindSize[];
+  project_types_storage: ProjectTypeSize[];
+}
+
+export interface CleanupPolicy {
+  id: string;
+  name: string;
+  condition_days_inactive: number;
+  target_env_kind: string;
+  auto_delete: boolean;
+  created_at: number;
 }
 
 export interface ScanProgressPayload {
