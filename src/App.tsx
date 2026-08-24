@@ -199,9 +199,17 @@ export function App() {
                         targetPath: rec.target_path 
                       }) as any;
                       
-                      const result = await tauriInvoke('execute_cleanup', { 
-                        token: tokenData.token 
-                      }) as any;
+                      let result;
+                      if (rec.action_type === 'archive_project') {
+                        result = await tauriInvoke('create_archive', { 
+                          token: tokenData.token,
+                          projectId: rec.project_id
+                        }) as any;
+                      } else {
+                        result = await tauriInvoke('execute_cleanup', { 
+                          token: tokenData.token 
+                        }) as any;
+                      }
                       
                       if (!result.success) {
                         console.error('Cleanup failed:', result.error);
@@ -218,7 +226,35 @@ export function App() {
           )}
           {activeTab === 'archive' && (
              <div className="p-2 h-full overflow-y-auto">
-                <ArchivePage archives={archives} onOpenRestoreModal={() => {}} />
+                <ArchivePage 
+                  archives={archives} 
+                  onOpenRestoreModal={(arc) => {
+                    setDialogMessage(Are you sure you want to restore  to ?);
+                    setDialogOnConfirm(() => async () => {
+                      try {
+                        const tokenData = await tauriInvoke('create_confirmation_token', {
+                          actionType: 'restore_project',
+                          targetPath: arc.original_path
+                        }) as any;
+                        
+                        const result = await tauriInvoke('restore_project', {
+                          token: tokenData.token,
+                          archiveId: arc.id,
+                          destinationPath: arc.original_path
+                        }) as any;
+
+                        if (result.outcome !== 'success') {
+                          alert('Restore failed: ' + (result.error_message || 'Unknown error'));
+                        } else {
+                          alert('Restore completed successfully!');
+                        }
+                      } catch (err) {
+                        alert('Error during restore: ' + err);
+                      }
+                    });
+                    setDialogOpen(true);
+                  }} 
+                />
              </div>
           )}
           {activeTab === 'settings' && (

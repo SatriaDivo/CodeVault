@@ -312,9 +312,9 @@ Before performing cleanup, the application should provide enough information for
 * [x] Basic cleanup recommendations
 * [x] Advanced activity scoring
 * [x] Smart cleanup execution
-* [ ] Project archive
-* [ ] Project restore
-* [ ] Archive compression
+* [x] Project archive
+* [x] Project restore
+* [x] Archive compression
 * [ ] Package cache analysis
 * [ ] Duplicate dependency detection
 * [ ] Advanced storage analytics
