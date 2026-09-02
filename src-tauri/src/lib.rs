@@ -2,6 +2,7 @@ pub mod commands;
 pub mod db;
 pub mod engines;
 pub mod models;
+pub mod utils;
 
 use db::{init_db, run_migrations};
 use std::sync::{Arc, Mutex};

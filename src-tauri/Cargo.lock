@@ -498,6 +498,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "tempfile",
+ "thiserror 2.0.20",
  "tokio",
  "ulid",
  "walkdir",

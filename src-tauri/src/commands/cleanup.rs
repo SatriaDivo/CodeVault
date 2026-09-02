@@ -39,34 +39,40 @@ pub fn execute_cleanup(
     state: State<'_, DbState>,
     token: String,
 ) -> Result<CleanupResult, String> {
-    let conn = state.lock().map_err(|e| e.to_string())?;
-    
-    // Validate token first
-    let target_path = match validate_and_consume_token(&conn, &token, "delete_env").map_err(|e| e.to_string())? {
-        Some(path) => path,
-        None => {
-            return Ok(CleanupResult {
-                success: false,
-                error: Some("Invalid or expired confirmation token".to_string()),
-                size_freed_bytes: None,
-            })
-        }
-    };
+    let mut conn = state.lock().map_err(|e| e.to_string())?;
 
-    let result = execute_cleanup_action(&conn, &target_path, &token);
-    
+    // Validate token first
+    let target_path =
+        match validate_and_consume_token(&conn, &token, "delete_env").map_err(|e| e.to_string())? {
+            Some(path) => path,
+            None => {
+                return Ok(CleanupResult {
+                    success: false,
+                    error: Some("Invalid or expired confirmation token".to_string()),
+                    size_freed_bytes: None,
+                })
+            }
+        };
+
+    let result = execute_cleanup_action(&mut conn, &target_path, &token);
+
     if result.success {
-        let _ = app.emit("cleanup:complete", serde_json::json!({
-            "target_path": target_path,
-            "size_freed_bytes": result.size_freed_bytes,
-        }));
+        let _ = app.emit(
+            "cleanup:complete",
+            serde_json::json!({
+                "target_path": target_path,
+                "size_freed_bytes": result.size_freed_bytes,
+            }),
+        );
     }
 
     Ok(result)
 }
 
 #[command]
-pub fn get_cleanup_policies(state: State<'_, DbState>) -> Result<Vec<crate::models::CleanupPolicy>, String> {
+pub fn get_cleanup_policies(
+    state: State<'_, DbState>,
+) -> Result<Vec<crate::models::CleanupPolicy>, String> {
     let conn = state.lock().map_err(|e| e.to_string())?;
     crate::db::queries::get_cleanup_policies(&conn).map_err(|e| e.to_string())
 }

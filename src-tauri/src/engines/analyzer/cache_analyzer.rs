@@ -63,7 +63,7 @@ pub fn analyze_global_caches() -> Vec<GlobalCache> {
     caches
 }
 
-pub fn analyze_duplicate_dependencies(conn: &Connection) -> Vec<DuplicateDependency> {
+pub fn get_node_manifests(conn: &Connection) -> Vec<String> {
     let mut stmt = match conn.prepare("SELECT manifest_files FROM projects WHERE project_types LIKE '%Node%'") {
         Ok(s) => s,
         Err(_) => return vec![],
@@ -74,27 +74,35 @@ pub fn analyze_duplicate_dependencies(conn: &Connection) -> Vec<DuplicateDepende
         Ok(json_str)
     });
 
-    let mut dep_counts: HashMap<String, i64> = HashMap::new();
-
+    let mut all_manifests = Vec::new();
     if let Ok(iter) = rows {
         for row in iter.flatten() {
             if let Ok(manifests) = serde_json::from_str::<Vec<String>>(&row) {
                 for m in manifests {
                     if m.ends_with("package.json") {
-                        if let Ok(content) = std::fs::read_to_string(&m) {
-                            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) {
-                                if let Some(deps) = json.get("dependencies").and_then(|d| d.as_object()) {
-                                    for key in deps.keys() {
-                                        *dep_counts.entry(key.clone()).or_insert(0) += 1;
-                                    }
-                                }
-                                if let Some(dev_deps) = json.get("devDependencies").and_then(|d| d.as_object()) {
-                                    for key in dev_deps.keys() {
-                                        *dep_counts.entry(key.clone()).or_insert(0) += 1;
-                                    }
-                                }
-                            }
-                        }
+                        all_manifests.push(m);
+                    }
+                }
+            }
+        }
+    }
+    
+    all_manifests
+}
+
+pub fn analyze_duplicate_dependencies_from_manifests(all_manifests: Vec<String>) -> Vec<DuplicateDependency> {
+    let mut dep_counts: HashMap<String, i64> = HashMap::new();
+    for m in all_manifests {
+        if let Ok(content) = std::fs::read_to_string(&m) {
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) {
+                if let Some(deps) = json.get("dependencies").and_then(|d| d.as_object()) {
+                    for key in deps.keys() {
+                        *dep_counts.entry(key.clone()).or_insert(0) += 1;
+                    }
+                }
+                if let Some(dev_deps) = json.get("devDependencies").and_then(|d| d.as_object()) {
+                    for key in dev_deps.keys() {
+                        *dep_counts.entry(key.clone()).or_insert(0) += 1;
                     }
                 }
             }

@@ -1,7 +1,9 @@
-use crate::db::connection::{DbState, init_db, get_db_path};
+use crate::db::connection::{get_db_path, DbState};
 use crate::db::queries::{get_scan_roots as query_scan_roots, upsert_scan_root};
+use crate::engines::scanner::registry::{global as registry, ScanId, ScanHandle};
 use crate::engines::scanner::worker::ScanWorker;
 use crate::models::ScanRoot;
+use crate::utils::path_security::{get_trusted_workspace_root, TrustedCaller, validate_path};
 use chrono::Utc;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -13,33 +15,70 @@ pub async fn start_scan(
     app: AppHandle,
     root_path: String,
     force_full: Option<bool>,
-) -> Result<(), String> {
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+) -> Result<String, String> {
+    // SECURITY: Validate path is within trusted workspace BEFORE acquiring a
+    // concurrency slot. We don't want to leak slot accounting on invalid input.
+    let trusted_root = get_trusted_workspace_root();
+    validate_path(&root_path, &trusted_root, TrustedCaller::Scan)
+        .map_err(|e| format!("Scan root validation failed: {}", e))?;
+
+    let reg = registry();
+    let permit = reg
+        .try_acquire()
+        .map_err(|_| "Scan limit reached. Cancel an existing scan or wait for one to finish.")?;
+    let id = reg.next_id();
+    let cancel = Arc::new(AtomicBool::new(false));
     let is_force = force_full.unwrap_or(false);
 
-    // Spawn scan in a separate thread with its OWN DB connection.
-    // This way, the shared DB connection stays available for UI queries
-    // and the app never freezes.
-    std::thread::spawn(move || {
-        let db_path = get_db_path();
-        let conn = match rusqlite::Connection::open(&db_path) {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("Scan thread failed to open DB: {}", e);
-                return;
+    // The worker closure owns the semaphore permit: dropping it returns the
+    // permit to the registry exactly when the worker exits (success, error,
+    // panic — anything that causes the closure to return).
+    let jh = std::thread::spawn({
+        let app = app.clone();
+        let cancel = cancel.clone();
+        let id_for_finish = id.clone();
+        let _permit_for_lifetime = permit;
+        move || {
+            // Catching panics keeps the registry bookkeeping consistent and
+            // ensures the panic is logged instead of silently killing the
+            // worker thread.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let db_path = get_db_path();
+                let conn = match rusqlite::Connection::open(&db_path) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!("Scan thread failed to open DB: {}", e);
+                        return Err(format!("DB open failed: {}", e));
+                    }
+                };
+                let _ = conn.execute_batch(
+                    "PRAGMA journal_mode = WAL;
+                     PRAGMA synchronous = NORMAL;
+                     PRAGMA foreign_keys = ON;
+                     PRAGMA busy_timeout = 10000;"
+                );
+                ScanWorker::run_scan(Some(app), &conn, &root_path, is_force, cancel)
+            }));
+            if let Err(panic_payload) = result {
+                eprintln!("scan worker {} panicked: {:?}", id_for_finish.0, panic_payload);
             }
-        };
-        // Apply same pragmas as main connection
-        let _ = conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
-             PRAGMA foreign_keys = ON;
-             PRAGMA busy_timeout = 10000;"
-        );
-        let _ = ScanWorker::run_scan(Some(app), &conn, &root_path, is_force, cancel_flag);
+            registry().finish(&id_for_finish);
+        }
     });
 
-    Ok(())
+    reg.register(ScanHandle {
+        id: id.clone(),
+        cancel: cancel.clone(),
+        join: Some(jh),
+    });
+
+    Ok(id.0)
+}
+
+#[command]
+pub fn cancel_scan(scan_id: String) -> Result<bool, String> {
+    let id = ScanId(scan_id);
+    Ok(registry().cancel(&id))
 }
 
 #[command]
@@ -50,6 +89,13 @@ pub fn get_scan_roots(state: State<'_, DbState>) -> Result<Vec<ScanRoot>, String
 
 #[command]
 pub fn add_scan_root(state: State<'_, DbState>, path: String, label: Option<String>) -> Result<ScanRoot, String> {
+    // SECURITY: Validate path is within trusted workspace before storing
+    // allow_absolute=true because users select paths via OS folder picker (returns absolute)
+    // But the canonicalized absolute path must still be within the trusted workspace
+    let trusted_root = get_trusted_workspace_root();
+    validate_path(&path, &trusted_root, TrustedCaller::AddScanRoot)
+        .map_err(|e| format!("Scan root path validation failed: {}\nPath must be inside your CodeVault Projects directory.", e))?;
+
     let conn = state.lock().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let root = ScanRoot {

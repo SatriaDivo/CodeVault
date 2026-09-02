@@ -34,10 +34,10 @@ pub fn evaluate_policies(conn: &Connection) -> Result<usize, String> {
                 if policy.auto_delete {
                     // Logic to automatically delete could go here.
                     // For safety, we only simulate it right now.
-                    println!("Policy Engine: Auto-delete triggered for project {} due to policy '{}'", project_summary.name, policy.name);
+                    // Ponytail: replace with tracing/info! when logging is added.
                     num_actions += 1;
                 } else {
-                    println!("Policy Engine: Recommend cleanup for project {} due to policy '{}'", project_summary.name, policy.name);
+                    // Ponytail: replace with tracing/info! when logging is added.
                 }
             }
         }

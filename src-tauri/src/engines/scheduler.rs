@@ -69,15 +69,19 @@ pub fn start_scheduler(app: AppHandle) {
                         crate::engines::cleanup::policy_evaluator::evaluate_policies(&dedicated_conn)
                             .unwrap_or(0);
 
-                    let _ = app
-                        .notification()
-                        .builder()
-                        .title("CodeVault")
-                        .body(format!(
-                            "Automatic workspace scan completed. Evaluated policies: {} actions.",
-                            num_actions
-                        ))
-                        .show();
+                    // Dispatch notification to async runtime to prevent COM init crashes on raw threads
+                    let app_clone = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = app_clone
+                            .notification()
+                            .builder()
+                            .title("CodeVault")
+                            .body(format!(
+                                "Automatic workspace scan completed. Evaluated policies: {} actions.",
+                                num_actions
+                            ))
+                            .show();
+                    });
                 }
             }
         }

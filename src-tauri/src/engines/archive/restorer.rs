@@ -1,9 +1,12 @@
 use crate::models::RestoreOutcome;
+use crate::utils::path_security::{
+    get_trusted_restore_root, validate_archive_entry_path, TrustedCaller, validate_path,
+};
 use chrono::Utc;
 use rusqlite::{params, Connection};
-use std::fs::{self, File};
+use std::fs;
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use ulid::Ulid;
 
@@ -29,7 +32,7 @@ pub fn restore_archived_project(
                 outcome: "failed".to_string(),
                 warnings: vec![],
                 error_message: Some("Archive record not found".to_string()),
-            }
+            };
         }
     };
 
@@ -39,19 +42,30 @@ pub fn restore_archived_project(
             archive_id: archive_id.to_string(),
             outcome: "failed".to_string(),
             warnings: vec![],
-            error_message: Some(format!("Archive file not found on disk at {}", archive_path_str)),
+            error_message: Some(format!(
+                "Archive file not found on disk at {}",
+                archive_path_str
+            )),
         };
     }
 
-    let dest_dir = Path::new(destination_path);
-    if let Err(e) = fs::create_dir_all(dest_dir) {
-        return RestoreOutcome {
-            archive_id: archive_id.to_string(),
-            outcome: "failed".to_string(),
-            warnings: vec![],
-            error_message: Some(format!("Failed to create destination folder: {}", e)),
+    // SECURITY: Validate destination_path is within trusted restore root
+    let trusted_root = get_trusted_restore_root();
+    let validated_destination = match validate_path(
+        destination_path,
+        &trusted_root,
+        TrustedCaller::RestoreDestination,
+    ) {
+            Ok(path) => path,
+            Err(e) => {
+                return RestoreOutcome {
+                    archive_id: archive_id.to_string(),
+                    outcome: "failed".to_string(),
+                    warnings: vec![],
+                    error_message: Some(format!("Path validation failed: {}", e)),
+                };
+            }
         };
-    }
 
     // 2. Read and decompress zstd archive
     let compressed_data = match fs::read(archive_path) {
@@ -62,7 +76,7 @@ pub fn restore_archived_project(
                 outcome: "failed".to_string(),
                 warnings: vec![],
                 error_message: Some(format!("Failed to read archive file: {}", e)),
-            }
+            };
         }
     };
 
@@ -74,34 +88,99 @@ pub fn restore_archived_project(
                 outcome: "failed".to_string(),
                 warnings: vec![],
                 error_message: Some(format!("Failed to decompress zstd data: {}", e)),
-            }
+            };
         }
     };
 
-    // 3. Unpack tar entries to destination
-    let mut tar_archive = tar::Archive::new(Cursor::new(uncompressed_data));
-    if let Err(e) = tar_archive.unpack(dest_dir) {
-        return RestoreOutcome {
-            archive_id: archive_id.to_string(),
-            outcome: "failed".to_string(),
-            warnings: vec![],
-            error_message: Some(format!("Failed to unpack files into destination: {}", e)),
-        };
+    // 3. Safe tar extraction with path validation
+    // Collect all valid entries first, then extract them
+    let tar_reader = std::io::Cursor::new(uncompressed_data);
+    let mut tar_archive = tar::Archive::new(tar_reader);
+
+    // First pass: validate all entries and collect them
+    let mut validated_entries: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+
+    // Iterate over all entries in the tar archive
+    let entries_result = tar_archive.entries();
+    let mut entries = match entries_result {
+        Ok(e) => e,
+        Err(e) => {
+            warnings.push(format!("Failed to read tar entries: {}", e));
+            return RestoreOutcome {
+                archive_id: archive_id.to_string(),
+                outcome: "failed".to_string(),
+                warnings,
+                error_message: Some(format!("Failed to read tar entries: {}", e)),
+            };
+        }
+    };
+
+    loop {
+        match entries.next() {
+            Some(Ok(mut entry)) => {
+                let entry_path = match entry.path() {
+                    Ok(p) => p.into_owned(),
+                    Err(e) => {
+                        warnings.push(format!("Failed to get tar entry path: {}", e));
+                        continue;
+                    }
+                };
+
+                // SECURITY: Validate each archive entry path
+                match validate_archive_entry_path(&entry_path, &validated_destination) {
+                    Ok(validated_path) => {
+                        // Read entry content into memory
+                        let mut content = Vec::new();
+                        match std::io::copy(&mut entry, &mut content) {
+                            Ok(_) => {
+                                validated_entries.push((validated_path, content));
+                            }
+                            Err(e) => {
+                                warnings.push(format!("Failed to read tar entry content: {}", e));
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        warnings.push(format!("Skipping unsafe archive entry: {}", e));
+                    }
+                }
+            }
+            Some(Err(e)) => {
+                warnings.push(format!("Failed to read tar entry: {}", e));
+            }
+            None => break,
+        }
+    }
+
+    // Second pass: extract validated entries to disk
+    for (validated_path, content) in validated_entries {
+        if let Some(parent) = validated_path.parent() {
+            if let Err(e) = fs::create_dir_all(parent) {
+                warnings.push(format!("Failed to create directory: {}", e));
+                continue;
+            }
+        }
+        match fs::write(&validated_path, &content) {
+            Ok(_) => {}
+            Err(e) => {
+                warnings.push(format!("Failed to write file {:?}: {}", validated_path, e));
+            }
+        }
     }
 
     // Remove _codevault_meta.json from restored project root if extracted
-    let _ = fs::remove_file(dest_dir.join("_codevault_meta.json"));
+    let _ = fs::remove_file(validated_destination.join("_codevault_meta.json"));
 
     // 4. Ecosystem dependency restore step
     let mut install_ran = false;
     let mut install_success = true;
 
     // Node ecosystem
-    if dest_dir.join("package.json").exists() {
+    if validated_destination.join("package.json").exists() {
         install_ran = true;
-        let pnpm_lock = dest_dir.join("pnpm-lock.yaml").exists();
-        let yarn_lock = dest_dir.join("yarn.lock").exists();
-        let bun_lock = dest_dir.join("bun.lockb").exists();
+        let pnpm_lock = validated_destination.join("pnpm-lock.yaml").exists();
+        let yarn_lock = validated_destination.join("yarn.lock").exists();
+        let bun_lock = validated_destination.join("bun.lockb").exists();
 
         let (cmd, args) = if pnpm_lock {
             ("pnpm", vec!["install"])
@@ -113,42 +192,61 @@ pub fn restore_archived_project(
             ("npm", vec!["install"])
         };
 
-        match run_shell_cmd(dest_dir, cmd, &args) {
+        match run_shell_cmd(&validated_destination, cmd, &args) {
             Ok(output) => {
                 if !output.status_success {
                     install_success = false;
-                    warnings.push(format!("{} exited with code: {}. Output: {}", cmd, output.code, output.stderr));
+                    warnings.push(format!(
+                        "{} exited with code: {}. Output: {}",
+                        cmd, output.code, output.stderr
+                    ));
                 } else if !output.stderr.is_empty() {
-                    warnings.push(format!("{} completed with warnings: {}", cmd, output.stderr));
+                    warnings.push(format!(
+                        "{} completed with warnings: {}",
+                        cmd, output.stderr
+                    ));
                 }
             }
             Err(e) => {
                 install_success = false;
-                warnings.push(format!("Could not run {}: {}. Run manually in restored directory.", cmd, e));
+                warnings.push(format!(
+                    "Could not run {}: {}. Run manually in restored directory.",
+                    cmd, e
+                ));
             }
         }
     }
 
     // Python ecosystem
-    if dest_dir.join("requirements.txt").exists() {
+    if validated_destination.join("requirements.txt").exists() {
         install_ran = true;
-        match run_shell_cmd(dest_dir, "pip", &["install", "-r", "requirements.txt"]) {
+        match run_shell_cmd(
+            &validated_destination,
+            "pip",
+            &["install", "-r", "requirements.txt"],
+        ) {
             Ok(output) => {
                 if !output.status_success {
                     install_success = false;
-                    warnings.push(format!("pip exited with code: {}. Output: {}", output.code, output.stderr));
+                    warnings.push(format!(
+                        "pip exited with code: {}. Output: {}",
+                        output.code, output.stderr
+                    ));
                 }
             }
             Err(e) => {
-                warnings.push(format!("Could not run pip: {}. Re-create virtualenv manually.", e));
+                warnings.push(format!(
+                    "Could not run pip: {}. Re-create virtualenv manually.",
+                    e
+                ));
             }
         }
     }
 
     // Rust ecosystem
-    if dest_dir.join("Cargo.toml").exists() {
+    if validated_destination.join("Cargo.toml").exists() {
         install_ran = true;
-        match run_shell_cmd(dest_dir, "cargo", &["check"]) {
+        match run_shell_cmd(&validated_destination, "cargo", &["check"]) {
             Ok(output) => {
                 if !output.status_success {
                     warnings.push(format!("cargo check had warnings: {}", output.stderr));

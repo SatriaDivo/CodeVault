@@ -1,10 +1,9 @@
-use crate::engines::scanner::detector::check_manifests;
-use crate::engines::scanner::size::measure_dir_fast;
 use crate::models::{ArchiveRecord, ArchiveResult};
+use crate::utils::path_security::{get_trusted_workspace_root, TrustedCaller, validate_path};
 use chrono::Utc;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
+use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use ulid::Ulid;
@@ -56,7 +55,25 @@ pub fn create_project_archive(conn: &Connection, project_id: &str) -> ArchiveRes
         },
     };
 
-    let project_path = Path::new(&original_path_str);
+    // SECURITY: Validate project path is within trusted workspace before archiving
+    let trusted_root = get_trusted_workspace_root();
+    let validated_project_path = match validate_path(
+        &original_path_str,
+        &trusted_root,
+        TrustedCaller::ArchiveSource,
+    ) {
+        Ok(path) => path,
+        Err(e) => {
+            return ArchiveResult {
+                success: false,
+                error: Some(format!("Project path validation failed: {}", e)),
+                archive_path: None,
+                archive_size_bytes: None,
+            };
+        }
+    };
+
+    let project_path = &validated_project_path;
     if !project_path.exists() {
         return ArchiveResult {
             success: false,
@@ -98,8 +115,12 @@ pub fn create_project_archive(conn: &Connection, project_id: &str) -> ArchiveRes
     let _ = tar_builder.append(&header, meta_json.as_bytes());
 
     // Walk source directory and add files
-    for entry in walkdir::WalkDir::new(project_path).into_iter().filter_entry(|e| {
+    for entry in walkdir::WalkDir::new(project_path).follow_links(false).into_iter().filter_entry(|e| {
         let file_name = e.file_name().to_string_lossy();
+        // SECURITY: skip symlinks at archive creation time
+        if e.file_type().is_symlink() {
+            return false;
+        }
         !env_folders.contains(&file_name.as_ref())
     }) {
         if let Ok(entry) = entry {
