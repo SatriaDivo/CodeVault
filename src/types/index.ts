@@ -104,6 +104,9 @@ export interface ArchiveRecord {
   archive_size_bytes: number;
   compression_ratio: number;
   archived_at: number;
+  archive_hash?: string | null;
+  entry_count?: number | null;
+  archive_format?: string | null;
 }
 
 export interface RestoreOutcome {
