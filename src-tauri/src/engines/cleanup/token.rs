@@ -58,9 +58,12 @@ pub fn validate_and_consume_token(
     }
 
     // Re-read the target_path after successful consumption.
+    // F-R4: guard the SELECT with expires_at > ?1 so the expiry
+    // contract is preserved even if wall-clock time crosses the
+    // 5-minute boundary between the UPDATE and the SELECT.
     let path: String = conn.query_row(
-        "SELECT target_path FROM confirmation_tokens WHERE token = ?1",
-        params![token],
+        "SELECT target_path FROM confirmation_tokens WHERE token = ?1 AND expires_at > ?2",
+        params![token, now],
         |row| row.get(0),
     )?;
 

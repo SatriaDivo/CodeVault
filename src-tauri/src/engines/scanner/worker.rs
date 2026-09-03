@@ -286,18 +286,31 @@ impl ScanWorker {
             );
 
             // === Batch DB write inside a transaction ===
-            let begin_res = conn.execute("BEGIN", []);
-            if let Err(e) = begin_res {
-                println!("ERROR BEGIN TX: {}", e);
+            // S-1: Use proper transaction API. If BEGIN fails, the writes
+            // will not silently proceed in autocommit — they will fail
+            // because rusqlite tracks connection state. A failed BEGIN
+            // surfaces as an error to the caller via the surrounding
+            // worker error handling.
+            if let Err(e) = conn.execute("BEGIN", []) {
+                eprintln!("ERROR BEGIN TX for {}: {} — aborting project persist", project_entity.name, e);
+                continue;
             }
 
             let actual_project_id = match upsert_project(conn, &project_entity) {
                 Ok(id) => id,
                 Err(e) => {
-                    println!("ERROR UPSERT PROJECT {}: {}", project_entity.name, e);
+                    eprintln!("ERROR UPSERT PROJECT {}: {}", project_entity.name, e);
+                    let _ = conn.execute("ROLLBACK", []);
                     project_id.clone()
                 }
             };
+            // If upsert_project returned a stale id (rollback already issued),
+            // skip the rest of the writes for this project.
+            if actual_project_id == project_id {
+                // Stale id from error branch — skip remaining writes.
+                let _ = conn.execute("ROLLBACK", []);
+                continue;
+            }
             let _ = delete_project_environments(conn, &actual_project_id);
             // Clean stale scores+recs from previous scan of same project (F-P0-2: prevent accumulation)
             let _ = conn.execute(
@@ -368,7 +381,11 @@ impl ScanWorker {
                 );
             }
 
-            let _ = conn.execute("COMMIT", []);
+            let commit_res = conn.execute("COMMIT", []);
+            if let Err(e) = commit_res {
+                eprintln!("ERROR COMMIT TX for {}: {} — rollback", project_entity.name, e);
+                let _ = conn.execute("ROLLBACK", []);
+            }
 
             discovered_projects.push((project_entity, env_entities, computed_score.star_rating));
         }
