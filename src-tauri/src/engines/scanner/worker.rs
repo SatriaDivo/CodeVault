@@ -299,6 +299,15 @@ impl ScanWorker {
                 }
             };
             let _ = delete_project_environments(conn, &actual_project_id);
+            // Clean stale scores+recs from previous scan of same project (F-P0-2: prevent accumulation)
+            let _ = conn.execute(
+                "DELETE FROM project_scores WHERE project_id = ?1",
+                rusqlite::params![&actual_project_id],
+            );
+            let _ = conn.execute(
+                "DELETE FROM recommendations WHERE project_id = ?1 AND is_dismissed = 0",
+                rusqlite::params![&actual_project_id],
+            );
             let mut env_entities_mut = env_entities;
             for env in &mut env_entities_mut {
                 env.project_id = actual_project_id.clone();

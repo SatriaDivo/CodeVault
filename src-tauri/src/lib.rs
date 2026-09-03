@@ -21,6 +21,7 @@ pub fn run() {
         .manage(db_state)
         .invoke_handler(tauri::generate_handler![
             commands::scan::start_scan,
+            commands::scan::cancel_scan,
             commands::scan::get_scan_roots,
             commands::scan::add_scan_root,
             commands::scan::get_system_drives,
