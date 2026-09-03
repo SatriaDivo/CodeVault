@@ -112,6 +112,25 @@ fn is_extended_path(_path: &Path) -> bool {
     false
 }
 
+/// On Windows, `Path::canonicalize()` returns paths with a `\\?\` UNC prefix.
+/// Strip that prefix so two canonicalized forms (one passed in, one re-canonicalized)
+/// compare equal. Without this, `\\?\C:\foo` and `C:\foo` are never `==`, and
+/// any TOCTOU check that uses strict equality always rejects legitimate paths.
+#[cfg(windows)]
+pub(crate) fn strip_extended_prefix(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(stripped)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn strip_extended_prefix(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
 pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     let mut components = Vec::new();
     for component in path.components() {
@@ -235,7 +254,10 @@ pub fn validate_path(target: &str, boundary: &Path, caller: TrustedCaller) -> Re
         }
     }
 
-    Ok(resolved)
+    // Strip the \\?\ extended-prefix that Windows canonicalize() adds so callers
+    // (and verify_no_toctou re-canonicalizing this value) compare equal.
+    let canonical_resolved = strip_extended_prefix(&resolved);
+    Ok(canonical_resolved)
 }
 
 /// Validate a path for write/delete (destructive) operations.
@@ -413,14 +435,19 @@ pub fn verify_no_toctou(
         .canonicalize()
         .map_err(|e| PathSecurityError::ToctouDetected(format!("Boundary: {}", e)))?;
 
-    if re_canonical != validated {
+    // Strip \\?\ extended-prefix before comparison so both sides are normalized.
+    // This handles the case where Windows canonicalize() adds \\?\ to re_canonical
+    // but validated came from a caller that built the PathBuf without the prefix.
+    let re_canonical_stripped = strip_extended_prefix(&re_canonical);
+    let validated_stripped = strip_extended_prefix(validated);
+    if re_canonical_stripped != validated_stripped {
         return Err(PathSecurityError::ToctouDetected(format!(
             "Path changed: '{}' -> '{}'",
             validated.display(),
             re_canonical.display()
         )));
     }
-    if !re_canonical.starts_with(&canonical_boundary) {
+    if !strip_extended_prefix(&re_canonical).starts_with(&strip_extended_prefix(&canonical_boundary)) {
         return Err(PathSecurityError::ToctouDetected(format!(
             "Path no longer in boundary: '{}'",
             re_canonical.display()
