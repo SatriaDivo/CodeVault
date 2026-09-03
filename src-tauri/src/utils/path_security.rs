@@ -447,7 +447,9 @@ pub fn verify_no_toctou(
             re_canonical.display()
         )));
     }
-    if !strip_extended_prefix(&re_canonical).starts_with(&strip_extended_prefix(&canonical_boundary)) {
+    let re_canonical_norm = strip_extended_prefix(&re_canonical);
+    let boundary_norm = strip_extended_prefix(&canonical_boundary);
+    if !re_canonical_norm.starts_with(&boundary_norm) {
         return Err(PathSecurityError::ToctouDetected(format!(
             "Path no longer in boundary: '{}'",
             re_canonical.display()

@@ -35,3 +35,4 @@ cargo-debug.log*
 
 # Antigravity / Agent configs
 .agents/
+src-tauri/dist-installer/
