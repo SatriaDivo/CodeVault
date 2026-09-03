@@ -8,7 +8,7 @@
 //! Note: full Tauri command integration tests require the Tauri runtime.
 //! These tests exercise the command logic directly where possible.
 
-use crate::db::connection::init_db;
+use crate::db::connection::init_test_db;
 use crate::db::run_migrations;
 
 /// F-703: set_setting rejects unknown keys.
@@ -37,7 +37,7 @@ fn test_settings_allowlist_present() {
 /// (target_path is stored; downstream consumer re-validates).
 #[test]
 fn test_confirmation_token_schema_exists() {
-    let conn = init_db().expect("DB init");
+    let conn = init_test_db().expect("DB init");
     run_migrations(&conn).expect("migrations");
     // Open the table; this should not error if the schema is present.
     let mut stmt = conn
@@ -54,7 +54,7 @@ fn test_confirmation_token_schema_exists() {
 /// which we replaced with `.map_err`).
 #[test]
 fn test_storage_analytics_query_does_not_panic() {
-    let conn = init_db().expect("DB init");
+    let conn = init_test_db().expect("DB init");
     run_migrations(&conn).expect("migrations");
     // This query is the body of get_storage_analytics. If it has an unwrap
     // that panics, this test fails. Today it is a clean function returning Result.
@@ -69,7 +69,7 @@ fn test_storage_analytics_query_does_not_panic() {
 /// Test: archive_records table has the Phase 6 integrity columns.
 #[test]
 fn test_archive_records_integrity_columns() {
-    let conn = init_db().expect("DB init");
+    let conn = init_test_db().expect("DB init");
     run_migrations(&conn).expect("migrations");
 
     for col in &["archive_hash", "entry_count", "archive_format"] {
@@ -86,7 +86,7 @@ fn test_archive_records_integrity_columns() {
 /// Test: restore_history table can record an outcome.
 #[test]
 fn test_restore_history_insertable() {
-    let conn = init_db().expect("DB init");
+    let conn = init_test_db().expect("DB init");
     run_migrations(&conn).expect("migrations");
     let id = ulid::Ulid::new().to_string();
     let res = conn.execute(
@@ -102,7 +102,7 @@ fn test_restore_history_insertable() {
 /// Test: settings table is queryable and insertable with allowed keys.
 #[test]
 fn test_settings_insert_allowed_key() {
-    let conn = init_db().expect("DB init");
+    let conn = init_test_db().expect("DB init");
     run_migrations(&conn).expect("migrations");
     let res = conn.execute(
         "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, strftime('%s', 'now'))
@@ -123,7 +123,7 @@ fn test_settings_insert_allowed_key() {
 fn test_f901_token_double_consume_blocked() {
     use crate::engines::cleanup::token::{generate_token, validate_and_consume_token};
 
-    let conn = init_db().expect("DB init");
+    let conn = init_test_db().expect("DB init");
     run_migrations(&conn).expect("migrations");
     let token = generate_token(&conn, "delete_env", "/tmp/f901_test").expect("gen");
 
@@ -152,7 +152,7 @@ fn test_f901_token_double_consume_blocked() {
 fn test_f901_token_wrong_action_rejected() {
     use crate::engines::cleanup::token::{generate_token, validate_and_consume_token};
 
-    let conn = init_db().expect("DB init");
+    let conn = init_test_db().expect("DB init");
     run_migrations(&conn).expect("migrations");
     let token = generate_token(&conn, "delete_env", "/tmp/f901_action").expect("gen");
 
@@ -177,7 +177,7 @@ fn test_f901_token_wrong_action_rejected() {
 fn test_f901_expired_token_rejected() {
     use crate::engines::cleanup::token::{generate_token, validate_and_consume_token};
 
-    let conn = init_db().expect("DB init");
+    let conn = init_test_db().expect("DB init");
     run_migrations(&conn).expect("migrations");
     let token = generate_token(&conn, "delete_env", "/tmp/f901_expired").expect("gen");
 

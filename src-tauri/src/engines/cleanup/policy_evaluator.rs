@@ -33,12 +33,9 @@ pub fn evaluate_policies(conn: &Connection) -> Result<usize, String> {
                 // But for now, we just rely on the existing Recommendation logic.
                 // If auto_delete is true, we could automatically clean it up.
                 if policy.auto_delete {
-                    // Logic to automatically delete could go here.
-                    // For safety, we only simulate it right now.
-                    // Ponytail: replace with tracing/info! when logging is added.
-                    num_actions += 1;
-                } else {
-                    // Ponytail: replace with tracing/info! when logging is added.
+                    // Ponytail: auto_delete is not yet implemented.
+                    // Add execute_cleanup call here when the feature is designed.
+                    // Do not increment num_actions — it would over-report evaluated actions.
                 }
             }
         }

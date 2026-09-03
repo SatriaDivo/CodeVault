@@ -38,3 +38,16 @@ pub fn init_db() -> Result<Connection> {
 
     Ok(conn)
 }
+
+/// In-memory DB with same pragmas as production.
+/// Use in unit tests to avoid polluting the user's real SQLite file on every `cargo test`.
+pub fn init_test_db() -> Result<Connection> {
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = MEMORY;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA foreign_keys = ON;
+         PRAGMA busy_timeout = 10000;",
+    )?;
+    Ok(conn)
+}

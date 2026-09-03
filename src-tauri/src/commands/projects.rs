@@ -32,18 +32,18 @@ pub fn get_dashboard_stats(
     state: State<'_, DbState>,
     path_prefix: Option<String>,
 ) -> Result<DashboardStats, String> {
-    let mut stats = {
+    // Acquire the lock ONCE and clone all data needed by the analyzer.
+    // Re-locking DbState inside one Tauri command can deadlock if the mutex
+    // is poisoned; single acquisition keeps the call atomic.
+    let mut stats;
+    let all_manifests;
+    {
         let conn = state.lock().map_err(|e| e.to_string())?;
-        query_dashboard_stats(&conn, path_prefix).map_err(|e| e.to_string())?
-    };
+        stats = query_dashboard_stats(&conn, path_prefix).map_err(|e| e.to_string())?;
+        all_manifests = crate::engines::analyzer::cache_analyzer::get_node_manifests(&conn);
+    }
 
     stats.global_caches = crate::engines::analyzer::cache_analyzer::analyze_global_caches();
-
-    let all_manifests = {
-        let conn = state.lock().map_err(|e| e.to_string())?;
-        crate::engines::analyzer::cache_analyzer::get_node_manifests(&conn)
-    };
-
     stats.duplicate_dependencies =
         crate::engines::analyzer::cache_analyzer::analyze_duplicate_dependencies_from_manifests(
             all_manifests,

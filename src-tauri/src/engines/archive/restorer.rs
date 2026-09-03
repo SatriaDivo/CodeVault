@@ -549,23 +549,3 @@ fn run_shell_cmd_with_timeout(
     }
 }
 
-fn run_shell_cmd(cwd: &Path, program: &str, args: &[&str]) -> std::io::Result<CmdOutput> {
-    #[cfg(target_os = "windows")]
-    let mut cmd = Command::new("cmd");
-    #[cfg(target_os = "windows")]
-    cmd.args(["/C", program]).args(args);
-
-    #[cfg(not(target_os = "windows"))]
-    let mut cmd = Command::new(program);
-    #[cfg(not(target_os = "windows"))]
-    cmd.args(args);
-
-    cmd.current_dir(cwd);
-    let output = cmd.output()?;
-
-    Ok(CmdOutput {
-        status_success: output.status.success(),
-        code: output.status.code().unwrap_or(-1),
-        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-    })
-}

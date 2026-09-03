@@ -39,3 +39,40 @@ opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
+strip = true
+
+[features]
+bench = []
+default = []
+
+[[bin]]
+name = "codevault"
+path = "src/main.rs"
+
+[[bin]]
+name = "scan_bench"
+required-features = ["bench"]
+
+[[bin]]
+name = "bench_large"
+required-features = ["bench"]
+
+[[bin]]
+name = "perf_profile"
+required-features = ["bench"]
+
+[[bin]]
+name = "phase10_scan_perf"
+required-features = ["bench"]
+
+[[bin]]
+name = "phase10_detect_perf"
+required-features = ["bench"]
+
+[[bin]]
+name = "debug_scan"
+required-features = ["bench"]
+
+[[bin]]
+name = "test_worker"
+required-features = ["bench"]
