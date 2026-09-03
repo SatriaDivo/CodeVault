@@ -155,6 +155,9 @@ pub struct ArchiveRecord {
     pub archive_size_bytes: i64,
     pub compression_ratio: f64,
     pub archived_at: i64,
+    pub archive_hash: Option<String>,
+    pub entry_count: Option<i64>,
+    pub archive_format: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

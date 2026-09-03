@@ -69,18 +69,25 @@ const PROTECTED_SYSTEM_PATHS: &[&str] = &[
     "c:\\windows",
     "c:\\program files",
     "c:\\program files (x86)",
+    "c:\\programdata",
+    "c:\\users\\all users",
+    "c:\\users\\default",
+    "c:\\users\\public",
     "c:\\system volume information",
     "c:\\recycler",
     "c:\\$recycle.bin",
     "c:\\boot",
     "c:\\system32",
     "c:\\syswow64",
+    "c:\\winsxs",
+    "c:\\perflogs",
+    "c:\\config",
 ];
 
 #[cfg(not(windows))]
 const PROTECTED_SYSTEM_PATHS: &[&str] = &[
-    "/etc", "/boot", "/var", "/root", "/proc", "/sys", "/dev", "/run", "/bin",
-    "/sbin", "/lib", "/lib64",
+    "/etc", "/boot", "/var", "/root", "/proc", "/sys", "/dev", "/run", "/bin", "/sbin", "/lib",
+    "/lib64",
 ];
 
 #[cfg(windows)]
@@ -105,7 +112,7 @@ fn is_extended_path(_path: &Path) -> bool {
     false
 }
 
-fn normalize_path(path: &Path) -> PathBuf {
+pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     let mut components = Vec::new();
     for component in path.components() {
         match component {
@@ -113,13 +120,24 @@ fn normalize_path(path: &Path) -> PathBuf {
             std::path::Component::RootDir => components.push(component),
             std::path::Component::CurDir => {}
             std::path::Component::ParentDir => {
+                // SECURITY: Preserve all ParentDir components. Silently dropping
+                // them enables path escape (e.g., ../../windows previously
+                // normalized to windows, bypassing boundary checks in
+                // validate_archive_entry_path). We only pop a Normal component
+                // (the standard canonicalization case); if the last component
+                // is already a ParentDir, we keep the new one so the path
+                // remains invalid and gets rejected downstream.
                 if let Some(last) = components.last() {
-                    if !matches!(
-                        last,
-                        std::path::Component::Prefix(_) | std::path::Component::RootDir
-                    ) {
+                    if matches!(last, std::path::Component::Normal(_)) {
                         components.pop();
+                    } else {
+                        // Last is Prefix, RootDir, or another ParentDir.
+                        // Keep the .. component so it propagates to validation.
+                        components.push(component);
                     }
+                } else {
+                    // Stack is empty — push the .. component.
+                    components.push(component);
                 }
             }
             std::path::Component::Normal(_) => components.push(component),
@@ -133,7 +151,8 @@ fn normalize_path(path: &Path) -> PathBuf {
 }
 
 pub fn contains_parent_traversal(path: &Path) -> bool {
-    path.components().any(|c| c == std::path::Component::ParentDir)
+    path.components()
+        .any(|c| c == std::path::Component::ParentDir)
 }
 
 pub fn is_protected_system_path(path: &Path) -> bool {
@@ -152,22 +171,22 @@ pub fn is_protected_system_path(path: &Path) -> bool {
 
 /// Core path validation. Use this for every path that originates from
 /// the frontend, the database, or an archive entry.
-pub fn validate_path(
-    target: &str,
-    boundary: &Path,
-    caller: TrustedCaller,
-) -> Result<PathBuf> {
+pub fn validate_path(target: &str, boundary: &Path, caller: TrustedCaller) -> Result<PathBuf> {
     let target_path = Path::new(target);
 
     if target_path.is_absolute() && !caller.allows_absolute() {
-        return Err(PathSecurityError::AbsolutePathNotAllowed(target.to_string()));
+        return Err(PathSecurityError::AbsolutePathNotAllowed(
+            target.to_string(),
+        ));
     }
 
     if is_unc_path(target_path) {
         return Err(PathSecurityError::UncPathNotAllowed(target.to_string()));
     }
     if is_extended_path(target_path) {
-        return Err(PathSecurityError::ExtendedPathNotAllowed(target.to_string()));
+        return Err(PathSecurityError::ExtendedPathNotAllowed(
+            target.to_string(),
+        ));
     }
     if contains_parent_traversal(target_path) {
         return Err(PathSecurityError::ParentTraversal(target.to_string()));
@@ -200,6 +219,20 @@ pub fn validate_path(
         return Err(PathSecurityError::ProtectedSystemPath(
             resolved.display().to_string(),
         ));
+    }
+
+    // F-901 (P1 fix): reject symlinks/reparse points/junctions whose targets
+    // escape the boundary. Without this, an attacker can place a symlink inside
+    // a trusted scan root that points to C:\Windows or other protected paths,
+    // and the canonicalize() above will resolve through the link, causing
+    // operations to act on the symlink target outside the boundary.
+    if is_junction_or_reparse_point(&resolved) {
+        // For symlinks, verify target stays inside boundary.
+        if let Ok(meta) = std::fs::symlink_metadata(&resolved) {
+            if meta.file_type().is_symlink() {
+                validate_symlink_target(&resolved, &canonical_boundary)?;
+            }
+        }
     }
 
     Ok(resolved)
@@ -279,9 +312,9 @@ pub fn validate_symlink_target(path: &Path, boundary: &Path) -> Result<()> {
             .canonicalize()
             .map_err(|e| PathSecurityError::ResolutionFailed(format!("Target: {}", e)))?
     } else {
-        let base = path.parent().ok_or_else(|| {
-            PathSecurityError::InvalidPath("Symlink has no parent".to_string())
-        })?;
+        let base = path
+            .parent()
+            .ok_or_else(|| PathSecurityError::InvalidPath("Symlink has no parent".to_string()))?;
         base.join(&target)
             .canonicalize()
             .map_err(|e| PathSecurityError::ResolutionFailed(format!("Target: {}", e)))?
@@ -326,9 +359,9 @@ pub fn validate_no_escaping_reparse_point(path: &Path, boundary: &Path) -> Resul
             .canonicalize()
             .map_err(|e| PathSecurityError::ResolutionFailed(format!("Target: {}", e)))?
     } else {
-        let base = path.parent().ok_or_else(|| {
-            PathSecurityError::InvalidPath("Junction has no parent".to_string())
-        })?;
+        let base = path
+            .parent()
+            .ok_or_else(|| PathSecurityError::InvalidPath("Junction has no parent".to_string()))?;
         base.join(&target)
             .canonicalize()
             .map_err(|e| PathSecurityError::ResolutionFailed(format!("Target: {}", e)))?
@@ -457,11 +490,7 @@ mod tests {
     #[test]
     fn test_relative_traversal_rejected() {
         let tmp = setup_test_dir();
-        let result = validate_path(
-            "../../../etc/passwd",
-            tmp.path(),
-            TrustedCaller::Cleanup,
-        );
+        let result = validate_path("../../../etc/passwd", tmp.path(), TrustedCaller::Cleanup);
         assert!(matches!(result, Err(PathSecurityError::ParentTraversal(_))));
     }
 
@@ -497,7 +526,10 @@ mod tests {
             tmp.path(),
             TrustedCaller::AddScanRoot,
         );
-        assert!(matches!(result, Err(PathSecurityError::UncPathNotAllowed(_))));
+        assert!(matches!(
+            result,
+            Err(PathSecurityError::UncPathNotAllowed(_))
+        ));
     }
 
     #[test]
@@ -526,11 +558,7 @@ mod tests {
     fn test_case_variation_rejected() {
         let tmp = setup_test_dir();
         // Mixed case - canonicalize normalizes this so boundary check still works
-        let result = validate_path(
-            "C:\\WINDOWS\\System32",
-            tmp.path(),
-            TrustedCaller::Cleanup,
-        );
+        let result = validate_path("C:\\WINDOWS\\System32", tmp.path(), TrustedCaller::Cleanup);
         assert!(matches!(
             result,
             Err(PathSecurityError::AbsolutePathNotAllowed(_))
@@ -624,6 +652,25 @@ mod tests {
         assert!(matches!(result, Err(PathSecurityError::ParentTraversal(_))));
     }
 
+    /// F-704 / Phase 7: regression test for the normalize_path bypass.
+    /// Before the fix, normalize_path silently dropped leading .. components
+    /// when no preceding component existed to pop, which caused
+    /// `../../windows` to normalize to `windows` and slip past the boundary
+    /// check in validate_archive_entry_path. The fix preserves the ..
+    /// component so the path remains invalid and gets rejected.
+    #[test]
+    fn test_normalize_path_preserves_leading_traversal() {
+        let input = Path::new("../../windows");
+        let result = normalize_path(input);
+        assert!(
+            result
+                .components()
+                .any(|c| c == std::path::Component::ParentDir),
+            "normalize_path must keep .. components when stack is empty (got: {:?})",
+            result
+        );
+    }
+
     #[test]
     fn test_archive_absolute_entry_blocked() {
         let tmp = setup_test_dir();
@@ -660,11 +707,7 @@ mod tests {
         let tmp = setup_test_dir();
         let dest = tmp.path().join("my_project");
         fs::create_dir_all(&dest).unwrap();
-        let result = validate_path(
-            "my_project",
-            tmp.path(),
-            TrustedCaller::RestoreDestination,
-        );
+        let result = validate_path("my_project", tmp.path(), TrustedCaller::RestoreDestination);
         assert!(result.is_ok());
     }
 

@@ -1,7 +1,7 @@
 use crate::engines::scanner::size::measure_dir_fast;
 use crate::models::CleanupResult;
 use crate::utils::path_security::{
-    get_trusted_workspace_root, TrustedCaller, validate_path_for_destructive, verify_no_toctou,
+    get_trusted_workspace_root, validate_path_for_destructive, verify_no_toctou, TrustedCaller,
 };
 use chrono::Utc;
 use rusqlite::{params, Connection};
@@ -26,7 +26,7 @@ pub fn execute_cleanup_action(
     token: &str,
 ) -> CleanupResult {
     let _ = token; // Token validation handled at higher layer
-    // SECURITY: Validate path with destructive checks (includes symlink + reparse-point)
+                   // SECURITY: Validate path with destructive checks (includes symlink + reparse-point)
     let trusted_root = get_trusted_workspace_root();
     let validated_path =
         match validate_path_for_destructive(target_path, &trusted_root, TrustedCaller::Cleanup) {
@@ -85,7 +85,9 @@ pub fn execute_cleanup_action(
             // We use a local Result<(), String> for the transaction body so we can
             // use the `?` operator. On error, the tx is dropped (rollback).
             let tx_result: Result<(), String> = (|| {
-                let mut tx = conn.transaction().map_err(|e| format!("BEGIN tx failed: {}", e))?;
+                let mut tx = conn
+                    .transaction()
+                    .map_err(|e| format!("BEGIN tx failed: {}", e))?;
 
                 let now = Utc::now().timestamp();
 
@@ -121,7 +123,9 @@ pub fn execute_cleanup_action(
                         "UPDATE recommendations SET is_dismissed = 1 WHERE environment_id = ?1",
                         params![env_id],
                     )
-                    .map_err(|e| format!("UPDATE recommendations for env {} failed: {}", env_id, e))?;
+                    .map_err(|e| {
+                        format!("UPDATE recommendations for env {} failed: {}", env_id, e)
+                    })?;
 
                     // Log to cleanup_history (required)
                     let history_id = Ulid::new().to_string();
@@ -225,7 +229,10 @@ mod tests {
         // In rusqlite, commit() on an aborted transaction returns Ok(())
         // because the error was already returned by the failed execute().
         // The important thing is that the transaction is rolled back.
-        assert!(commit_err.is_ok(), "Commit on aborted tx returns Ok in rusqlite");
+        assert!(
+            commit_err.is_ok(),
+            "Commit on aborted tx returns Ok in rusqlite"
+        );
 
         // Verify the transaction was rolled back - only 1 row should exist
         let count: i64 = conn

@@ -19,7 +19,10 @@ fn main() {
             fs::write(&path, format!("content {}", f)).unwrap();
         }
     }
-    println!("Fixture created in {:.2}s", create_start.elapsed().as_secs_f64());
+    println!(
+        "Fixture created in {:.2}s",
+        create_start.elapsed().as_secs_f64()
+    );
 
     // Benchmark: simple walk (matches scan_bench)
     let walk_start = Instant::now();

@@ -3,12 +3,13 @@ use rusqlite::{params, Connection, Result};
 use sha2::{Digest, Sha256};
 use ulid::Ulid;
 
-pub fn generate_token(
-    conn: &Connection,
-    action_type: &str,
-    target_path: &str,
-) -> Result<String> {
-    let raw_token = format!("{}-{}-{}", Ulid::new(), action_type, Utc::now().timestamp_nanos_opt().unwrap_or(0));
+pub fn generate_token(conn: &Connection, action_type: &str, target_path: &str) -> Result<String> {
+    let raw_token = format!(
+        "{}-{}-{}",
+        Ulid::new(),
+        action_type,
+        Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    );
     let mut hasher = Sha256::new();
     hasher.update(raw_token.as_bytes());
     let token = format!("{:x}", hasher.finalize());
@@ -25,6 +26,14 @@ pub fn generate_token(
     Ok(token)
 }
 
+/// Atomically validate and consume a confirmation token in a single SQL statement.
+///
+/// Security: P0-A fix — the previous implementation did SELECT then UPDATE
+/// in two separate statements, which allowed a double-spend race when two
+/// threads (e.g., archive command after dropping the shared DbState mutex
+/// to open a dedicated connection) consumed the same token concurrently.
+/// This implementation uses a single atomic UPDATE...WHERE that guarantees
+/// only one caller can mark the token consumed.
 pub fn validate_and_consume_token(
     conn: &Connection,
     token: &str,
@@ -32,39 +41,28 @@ pub fn validate_and_consume_token(
 ) -> Result<Option<String>> {
     let now = Utc::now().timestamp();
 
-    let mut stmt = conn.prepare(
-        "SELECT target_path, expires_at, consumed_at, action_type 
-         FROM confirmation_tokens WHERE token = ?1"
+    // Single atomic UPDATE: only set consumed_at if it is currently NULL,
+    // the token is not expired, and the action_type matches.
+    let updated = conn.execute(
+        "UPDATE confirmation_tokens
+         SET consumed_at = ?1
+         WHERE token = ?2
+           AND consumed_at IS NULL
+           AND expires_at > ?1
+           AND action_type = ?3",
+        params![now, token, expected_action],
     )?;
 
-    let token_data = stmt.query_row(params![token], |row| {
-        let path: String = row.get(0)?;
-        let expires_at: i64 = row.get(1)?;
-        let consumed_at: Option<i64> = row.get(2)?;
-        let action: String = row.get(3)?;
-        Ok((path, expires_at, consumed_at, action))
-    });
-
-    match token_data {
-        Ok((path, expires_at, consumed_at, action)) => {
-            if consumed_at.is_some() {
-                return Ok(None); // already used
-            }
-            if now > expires_at {
-                return Ok(None); // expired
-            }
-            if action != expected_action {
-                return Ok(None); // wrong action
-            }
-
-            // Mark as consumed
-            conn.execute(
-                "UPDATE confirmation_tokens SET consumed_at = ?1 WHERE token = ?2",
-                params![now, token],
-            )?;
-
-            Ok(Some(path))
-        }
-        Err(_) => Ok(None),
+    if updated == 0 {
+        return Ok(None);
     }
+
+    // Re-read the target_path after successful consumption.
+    let path: String = conn.query_row(
+        "SELECT target_path FROM confirmation_tokens WHERE token = ?1",
+        params![token],
+        |row| row.get(0),
+    )?;
+
+    Ok(Some(path))
 }

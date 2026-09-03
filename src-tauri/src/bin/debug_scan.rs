@@ -1,5 +1,5 @@
-use std::path::Path;
 use jwalk::WalkDirGeneric;
+use std::path::Path;
 
 pub const KNOWN_IGNORED_DIRS: &[&str] = &[
     "$Recycle.Bin",
@@ -21,7 +21,7 @@ pub const KNOWN_IGNORED_DIRS: &[&str] = &[
 
 fn main() {
     let target_root = Path::new("D:\\Tugas Kuliah");
-    
+
     let walker = jwalk::WalkDirGeneric::<((), ())>::new(target_root)
         .skip_hidden(false)
         .follow_links(false)
@@ -45,15 +45,22 @@ fn main() {
             }
         };
         let path = entry.path();
-        
+
         let has_package_json = path.join("package.json").exists();
         let has_node_modules = path.join("node_modules").exists();
         let has_pyproject = path.join("pyproject.toml").exists();
         let has_reqs = path.join("requirements.txt").exists();
         let has_pipfile = path.join("Pipfile").exists();
-        let has_venv = path.join(".venv").exists() || path.join("venv").exists() || path.join("env").exists();
+        let has_venv =
+            path.join(".venv").exists() || path.join("venv").exists() || path.join("env").exists();
 
-        if has_package_json || has_node_modules || has_pyproject || has_reqs || has_pipfile || has_venv {
+        if has_package_json
+            || has_node_modules
+            || has_pyproject
+            || has_reqs
+            || has_pipfile
+            || has_venv
+        {
             println!("DETECTED: {}", path.display());
         }
     }

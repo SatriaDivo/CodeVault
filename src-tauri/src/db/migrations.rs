@@ -106,7 +106,10 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             total_source_size_bytes INTEGER NOT NULL,
             archive_size_bytes      INTEGER NOT NULL,
             compression_ratio       REAL NOT NULL,
-            archived_at             INTEGER NOT NULL
+            archived_at             INTEGER NOT NULL,
+            archive_hash            TEXT,
+            entry_count             INTEGER,
+            archive_format          TEXT NOT NULL DEFAULT 'tar.zst'
         );
 
         CREATE TABLE IF NOT EXISTS cleanup_history (
@@ -150,7 +153,44 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             ('scanner_threads', '4', strftime('%s', 'now')),
             ('auto_scan_interval', 'never', strftime('%s', 'now')),
             ('auto_recompute_scores', 'true', strftime('%s', 'now'));
-        "
+
+        -- Phase 6: archive integrity columns. ALTER TABLE is idempotent only when
+        -- the column does not exist. We detect each column via pragma_table_info
+        -- inside a separate execute_block to avoid hard failure on re-runs.
+        ",
+    )?;
+
+    // Idempotent column adds for archive_records integrity (Phase 6).
+    let has_hash = conn
+        .prepare("SELECT 1 FROM pragma_table_info('archive_records') WHERE name = 'archive_hash'")?
+        .exists([])?;
+    if !has_hash {
+        conn.execute_batch("ALTER TABLE archive_records ADD COLUMN archive_hash TEXT;")?;
+    }
+    let has_count = conn
+        .prepare("SELECT 1 FROM pragma_table_info('archive_records') WHERE name = 'entry_count'")?
+        .exists([])?;
+    if !has_count {
+        conn.execute_batch("ALTER TABLE archive_records ADD COLUMN entry_count INTEGER;")?;
+    }
+    let has_fmt = conn
+        .prepare(
+            "SELECT 1 FROM pragma_table_info('archive_records') WHERE name = 'archive_format'",
+        )?
+        .exists([])?;
+    if !has_fmt {
+        conn.execute_batch(
+            "ALTER TABLE archive_records ADD COLUMN archive_format TEXT NOT NULL DEFAULT 'tar.zst';",
+        )?;
+    }
+
+    // F-901 P0 fix: prevent double-consumption of confirmation tokens.
+    // Add a partial UNIQUE index on confirmation_tokens.token where
+    // consumed_at IS NOT NULL. This guarantees at the DB level that a
+    // single token can only be marked consumed once.
+    conn.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_conf_tokens_consumed
+         ON confirmation_tokens(token) WHERE consumed_at IS NOT NULL;",
     )?;
 
     Ok(())

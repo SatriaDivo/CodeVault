@@ -1,8 +1,8 @@
-use std::path::PathBuf;
 use crate::engines::scanner::size::measure_dir_fast;
-use crate::models::{GlobalCache, DuplicateDependency};
+use crate::models::{DuplicateDependency, GlobalCache};
 use rusqlite::Connection;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 pub fn analyze_global_caches() -> Vec<GlobalCache> {
     let mut caches = Vec::new();
@@ -11,13 +11,21 @@ pub fn analyze_global_caches() -> Vec<GlobalCache> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
 
-    let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| userprofile.clone());
-    let localappdata = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| userprofile.clone());
+    let appdata = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| userprofile.clone());
+    let localappdata = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| userprofile.clone());
 
     // NPM Cache
     let npm_cache1 = appdata.join("npm-cache");
     let npm_cache2 = userprofile.join(".npm");
-    let npm_target = if npm_cache1.exists() { npm_cache1 } else { npm_cache2 };
+    let npm_target = if npm_cache1.exists() {
+        npm_cache1
+    } else {
+        npm_cache2
+    };
     if npm_target.exists() {
         caches.push(GlobalCache {
             name: "NPM Cache".to_string(),
@@ -39,7 +47,11 @@ pub fn analyze_global_caches() -> Vec<GlobalCache> {
     // Pub Cache
     let pub_cache1 = localappdata.join("Pub").join("Cache");
     let pub_cache2 = userprofile.join(".pub-cache");
-    let pub_target = if pub_cache1.exists() { pub_cache1 } else { pub_cache2 };
+    let pub_target = if pub_cache1.exists() {
+        pub_cache1
+    } else {
+        pub_cache2
+    };
     if pub_target.exists() {
         caches.push(GlobalCache {
             name: "Pub Cache".to_string(),
@@ -51,7 +63,11 @@ pub fn analyze_global_caches() -> Vec<GlobalCache> {
     // Pip Cache
     let pip_cache1 = localappdata.join("pip").join("Cache");
     let pip_cache2 = userprofile.join(".cache").join("pip");
-    let pip_target = if pip_cache1.exists() { pip_cache1 } else { pip_cache2 };
+    let pip_target = if pip_cache1.exists() {
+        pip_cache1
+    } else {
+        pip_cache2
+    };
     if pip_target.exists() {
         caches.push(GlobalCache {
             name: "Pip Cache".to_string(),
@@ -64,7 +80,9 @@ pub fn analyze_global_caches() -> Vec<GlobalCache> {
 }
 
 pub fn get_node_manifests(conn: &Connection) -> Vec<String> {
-    let mut stmt = match conn.prepare("SELECT manifest_files FROM projects WHERE project_types LIKE '%Node%'") {
+    let mut stmt = match conn
+        .prepare("SELECT manifest_files FROM projects WHERE project_types LIKE '%Node%'")
+    {
         Ok(s) => s,
         Err(_) => return vec![],
     };
@@ -86,11 +104,13 @@ pub fn get_node_manifests(conn: &Connection) -> Vec<String> {
             }
         }
     }
-    
+
     all_manifests
 }
 
-pub fn analyze_duplicate_dependencies_from_manifests(all_manifests: Vec<String>) -> Vec<DuplicateDependency> {
+pub fn analyze_duplicate_dependencies_from_manifests(
+    all_manifests: Vec<String>,
+) -> Vec<DuplicateDependency> {
     let mut dep_counts: HashMap<String, i64> = HashMap::new();
     for m in all_manifests {
         if let Ok(content) = std::fs::read_to_string(&m) {
@@ -109,13 +129,17 @@ pub fn analyze_duplicate_dependencies_from_manifests(all_manifests: Vec<String>)
         }
     }
 
-    let mut duplicates: Vec<DuplicateDependency> = dep_counts.into_iter()
+    let mut duplicates: Vec<DuplicateDependency> = dep_counts
+        .into_iter()
         .filter(|(_, count)| *count > 1)
-        .map(|(package_name, count)| DuplicateDependency { package_name, count })
+        .map(|(package_name, count)| DuplicateDependency {
+            package_name,
+            count,
+        })
         .collect();
 
     duplicates.sort_by(|a, b| b.count.cmp(&a.count));
-    duplicates.truncate(10); 
+    duplicates.truncate(10);
 
     duplicates
 }

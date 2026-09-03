@@ -1,9 +1,9 @@
 use crate::db::connection::{get_db_path, DbState};
 use crate::db::queries::{get_scan_roots as query_scan_roots, upsert_scan_root};
-use crate::engines::scanner::registry::{global as registry, ScanId, ScanHandle};
+use crate::engines::scanner::registry::{global as registry, ScanHandle, ScanId};
 use crate::engines::scanner::worker::ScanWorker;
 use crate::models::ScanRoot;
-use crate::utils::path_security::{get_trusted_workspace_root, TrustedCaller, validate_path};
+use crate::utils::path_security::{get_trusted_workspace_root, validate_path, TrustedCaller};
 use chrono::Utc;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -55,12 +55,15 @@ pub async fn start_scan(
                     "PRAGMA journal_mode = WAL;
                      PRAGMA synchronous = NORMAL;
                      PRAGMA foreign_keys = ON;
-                     PRAGMA busy_timeout = 10000;"
+                     PRAGMA busy_timeout = 10000;",
                 );
                 ScanWorker::run_scan(Some(app), &conn, &root_path, is_force, cancel)
             }));
             if let Err(panic_payload) = result {
-                eprintln!("scan worker {} panicked: {:?}", id_for_finish.0, panic_payload);
+                eprintln!(
+                    "scan worker {} panicked: {:?}",
+                    id_for_finish.0, panic_payload
+                );
             }
             registry().finish(&id_for_finish);
         }
@@ -88,7 +91,11 @@ pub fn get_scan_roots(state: State<'_, DbState>) -> Result<Vec<ScanRoot>, String
 }
 
 #[command]
-pub fn add_scan_root(state: State<'_, DbState>, path: String, label: Option<String>) -> Result<ScanRoot, String> {
+pub fn add_scan_root(
+    state: State<'_, DbState>,
+    path: String,
+    label: Option<String>,
+) -> Result<ScanRoot, String> {
     // SECURITY: Validate path is within trusted workspace before storing
     // allow_absolute=true because users select paths via OS folder picker (returns absolute)
     // But the canonicalized absolute path must still be within the trusted workspace

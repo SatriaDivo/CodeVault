@@ -68,7 +68,10 @@ pub fn calculate_project_score(project: &Project) -> ComputedScore {
 
     // 4. Dependency / Env Freshness (Weight: 15%, Linear: 180 days)
     let env_freshness_score = {
-        let env_at = project.last_env_updated_at.or(project.last_modified_at).unwrap_or(project.created_at);
+        let env_at = project
+            .last_env_updated_at
+            .or(project.last_modified_at)
+            .unwrap_or(project.created_at);
         let days = ((now - env_at).max(0) as f64) / 86400.0;
         let score = linear_decay(days, 180.0);
         total_weight += 0.15;

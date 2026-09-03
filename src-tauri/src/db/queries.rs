@@ -7,7 +7,7 @@ pub fn get_scan_roots(conn: &Connection) -> Result<Vec<ScanRoot>> {
         "SELECT id, path, label, last_scan_started_at, last_scan_finished_at, total_projects_found, created_at 
          FROM scan_roots ORDER BY created_at DESC"
     )?;
-    
+
     let rows = stmt.query_map([], |row| {
         Ok(ScanRoot {
             id: row.get(0)?,
@@ -37,7 +37,7 @@ pub fn upsert_scan_root(conn: &Connection, root: &ScanRoot) -> Result<String> {
             total_projects_found = excluded.total_projects_found
          RETURNING id"
     )?;
-    
+
     let actual_id: String = stmt.query_row(
         params![
             root.id,
@@ -48,15 +48,17 @@ pub fn upsert_scan_root(conn: &Connection, root: &ScanRoot) -> Result<String> {
             root.total_projects_found,
             root.created_at
         ],
-        |row| row.get(0)
+        |row| row.get(0),
     )?;
 
     Ok(actual_id)
 }
 
 pub fn upsert_project(conn: &Connection, project: &Project) -> Result<String> {
-    let types_json = serde_json::to_string(&project.project_types).unwrap_or_else(|_| "[]".to_string());
-    let manifests_json = serde_json::to_string(&project.manifest_files).unwrap_or_else(|_| "[]".to_string());
+    let types_json =
+        serde_json::to_string(&project.project_types).unwrap_or_else(|_| "[]".to_string());
+    let manifests_json =
+        serde_json::to_string(&project.manifest_files).unwrap_or_else(|_| "[]".to_string());
 
     let actual_id: String = conn.query_row(
         "INSERT INTO projects (
@@ -134,7 +136,10 @@ pub fn upsert_environment(conn: &Connection, env: &Environment) -> Result<()> {
 }
 
 pub fn delete_project_environments(conn: &Connection, project_id: &str) -> Result<()> {
-    conn.execute("DELETE FROM environments WHERE project_id = ?1", params![project_id])?;
+    conn.execute(
+        "DELETE FROM environments WHERE project_id = ?1",
+        params![project_id],
+    )?;
     Ok(())
 }
 
@@ -154,7 +159,7 @@ pub fn get_projects(
              SELECT project_id, total_score, star_rating, MAX(computed_at)
              FROM project_scores GROUP BY project_id
          ) s ON p.id = s.project_id
-         WHERE 1=1 "
+         WHERE 1=1 ",
     );
 
     let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
@@ -162,7 +167,11 @@ pub fn get_projects(
     if let Some(f) = filter {
         if let Some(archived) = f.is_archived {
             query.push_str(" AND p.is_archived = ? ");
-            params_vec.push(rusqlite::types::Value::Integer(if archived { 1 } else { 0 }));
+            params_vec.push(rusqlite::types::Value::Integer(if archived {
+                1
+            } else {
+                0
+            }));
         } else {
             query.push_str(" AND p.is_archived = 0 ");
         }
@@ -199,7 +208,8 @@ pub fn get_projects(
                 if !unc_p.ends_with('\\') && !unc_p.ends_with('/') {
                     unc_p.push('\\');
                 }
-                query.push_str(" AND (p.path = ? OR p.path LIKE ? OR p.path = ? OR p.path LIKE ?) ");
+                query
+                    .push_str(" AND (p.path = ? OR p.path LIKE ? OR p.path = ? OR p.path LIKE ?) ");
                 params_vec.push(rusqlite::types::Value::Text(prefix.trim().to_string()));
                 params_vec.push(rusqlite::types::Value::Text(format!("{}%", p)));
                 params_vec.push(rusqlite::types::Value::Text(unc_prefix));
@@ -212,7 +222,11 @@ pub fn get_projects(
 
     // Sort order
     if let Some(s) = sort {
-        let dir = if s.order.to_lowercase() == "asc" { "ASC" } else { "DESC" };
+        let dir = if s.order.to_lowercase() == "asc" {
+            "ASC"
+        } else {
+            "DESC"
+        };
         match s.field.as_str() {
             "size" => query.push_str(&format!(" ORDER BY p.total_size_bytes {}", dir)),
             "score" => query.push_str(&format!(" ORDER BY s.total_score {}", dir)),
@@ -234,7 +248,10 @@ pub fn get_projects(
     }
 
     let mut stmt = conn.prepare(&query)?;
-    let param_refs: Vec<&dyn rusqlite::ToSql> = params_vec.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+    let param_refs: Vec<&dyn rusqlite::ToSql> = params_vec
+        .iter()
+        .map(|v| v as &dyn rusqlite::ToSql)
+        .collect();
     let rows = stmt.query_map(param_refs.as_slice(), |row| {
         let types_str: String = row.get(3)?;
         let project_types: Vec<String> = serde_json::from_str(&types_str).unwrap_or_default();
@@ -285,7 +302,7 @@ pub fn get_project_detail(conn: &Connection, project_id: &str) -> Result<Option<
     // Query environments
     let mut env_stmt = conn.prepare(
         "SELECT id, project_id, kind, path, size_bytes, is_regenerable, scanned_at
-         FROM environments WHERE project_id = ?1 ORDER BY size_bytes DESC"
+         FROM environments WHERE project_id = ?1 ORDER BY size_bytes DESC",
     )?;
     let env_rows = env_stmt.query_map(params![project_id], |row| {
         let regen: i64 = row.get(5)?;
@@ -308,7 +325,7 @@ pub fn get_project_detail(conn: &Connection, project_id: &str) -> Result<Option<
     let mut score_stmt = conn.prepare(
         "SELECT git_recency_score, modified_recency_score, opened_recency_score,
                 env_freshness_score, build_recency_score, signals_used
-         FROM project_scores WHERE project_id = ?1 ORDER BY computed_at DESC LIMIT 1"
+         FROM project_scores WHERE project_id = ?1 ORDER BY computed_at DESC LIMIT 1",
     )?;
 
     let score_breakdown = score_stmt
@@ -338,7 +355,10 @@ pub fn get_project_detail(conn: &Connection, project_id: &str) -> Result<Option<
     }))
 }
 
-pub fn get_dashboard_stats(conn: &Connection, path_prefix: Option<String>) -> Result<DashboardStats> {
+pub fn get_dashboard_stats(
+    conn: &Connection,
+    path_prefix: Option<String>,
+) -> Result<DashboardStats> {
     let mut path_filter = String::new();
     let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
 
@@ -348,7 +368,8 @@ pub fn get_dashboard_stats(conn: &Connection, path_prefix: Option<String>) -> Re
             if !p.ends_with('\\') && !p.ends_with('/') {
                 p.push('\\');
             }
-            path_filter = String::from(" AND (p.path = ? OR p.path LIKE ? OR p.path = ? OR p.path LIKE ?) ");
+            path_filter =
+                String::from(" AND (p.path = ? OR p.path LIKE ? OR p.path = ? OR p.path LIKE ?) ");
             // We'll push these parameters multiple times if we use them in subqueries,
             // or we can just join the subqueries.
         }
@@ -388,10 +409,13 @@ pub fn get_dashboard_stats(conn: &Connection, path_prefix: Option<String>) -> Re
             ), 0) as archive_candidates
          FROM projects p
          WHERE p.is_archived = 0 {}",
-         savings_query, path_filter,
-         inactive_query, path_filter,
-         archive_query, path_filter,
-         path_filter
+        savings_query,
+        path_filter,
+        inactive_query,
+        path_filter,
+        archive_query,
+        path_filter,
+        path_filter
     );
 
     if let Some(prefix) = path_prefix {
@@ -420,21 +444,32 @@ pub fn get_dashboard_stats(conn: &Connection, path_prefix: Option<String>) -> Re
     }
 
     let mut stmt = conn.prepare(&query)?;
-    let param_refs: Vec<&dyn rusqlite::ToSql> = params_vec.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
-    
-    let (total_projects, total_storage_bytes, potential_savings_bytes, inactive_projects_count, archive_candidates_count) =
-        stmt.query_row(param_refs.as_slice(), |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
-        })?;
+    let param_refs: Vec<&dyn rusqlite::ToSql> = params_vec
+        .iter()
+        .map(|v| v as &dyn rusqlite::ToSql)
+        .collect();
+
+    let (
+        total_projects,
+        total_storage_bytes,
+        potential_savings_bytes,
+        inactive_projects_count,
+        archive_candidates_count,
+    ) = stmt.query_row(param_refs.as_slice(), |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ))
+    })?;
 
     // Language distribution
-    let lang_query = format!("SELECT project_types, total_size_bytes FROM projects p WHERE is_archived = 0 {}", path_filter);
+    let lang_query = format!(
+        "SELECT project_types, total_size_bytes FROM projects p WHERE is_archived = 0 {}",
+        path_filter
+    );
     let mut lang_stmt = conn.prepare(&lang_query)?;
     // We need 1 set of 4 params for the lang query path_filter
     let mut lang_params = Vec::new();
@@ -444,7 +479,10 @@ pub fn get_dashboard_stats(conn: &Connection, path_prefix: Option<String>) -> Re
         lang_params.push(params_vec[2].clone());
         lang_params.push(params_vec[3].clone());
     }
-    let lang_param_refs: Vec<&dyn rusqlite::ToSql> = lang_params.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+    let lang_param_refs: Vec<&dyn rusqlite::ToSql> = lang_params
+        .iter()
+        .map(|v| v as &dyn rusqlite::ToSql)
+        .collect();
 
     let mut lang_map: HashMap<String, (i64, i64)> = HashMap::new();
     let rows = lang_stmt.query_map(lang_param_refs.as_slice(), |row| {
@@ -486,7 +524,10 @@ pub fn get_dashboard_stats(conn: &Connection, path_prefix: Option<String>) -> Re
     })
 }
 
-pub fn get_recommendations(conn: &Connection, include_dismissed: bool) -> Result<Vec<Recommendation>> {
+pub fn get_recommendations(
+    conn: &Connection,
+    include_dismissed: bool,
+) -> Result<Vec<Recommendation>> {
     let sql = if include_dismissed {
         "SELECT r.id, r.project_id, p.name, p.path, r.environment_id, r.action_type, 
                 r.target_folder_name, r.target_path, r.reason, r.potential_saving_bytes, 
@@ -538,9 +579,10 @@ pub fn get_recommendations(conn: &Connection, include_dismissed: bool) -> Result
 
 pub fn get_archives(conn: &Connection) -> Result<Vec<ArchiveRecord>> {
     let mut stmt = conn.prepare(
-        "SELECT id, project_id, original_path, archive_path, total_source_size_bytes, 
-                archive_size_bytes, compression_ratio, archived_at
-         FROM archive_records ORDER BY archived_at DESC"
+        "SELECT id, project_id, original_path, archive_path, total_source_size_bytes,
+                archive_size_bytes, compression_ratio, archived_at,
+                archive_hash, entry_count, archive_format
+         FROM archive_records ORDER BY archived_at DESC",
     )?;
 
     let rows = stmt.query_map([], |row| {
@@ -553,6 +595,9 @@ pub fn get_archives(conn: &Connection) -> Result<Vec<ArchiveRecord>> {
             archive_size_bytes: row.get(5)?,
             compression_ratio: row.get(6)?,
             archived_at: row.get(7)?,
+            archive_hash: row.get(8)?,
+            entry_count: row.get(9)?,
+            archive_format: row.get(10)?,
         })
     })?;
 
@@ -606,9 +651,9 @@ pub fn get_storage_analytics(conn: &Connection) -> Result<crate::models::Storage
          FROM environments 
          GROUP BY kind 
          ORDER BY total_size DESC 
-         LIMIT 10"
+         LIMIT 10",
     )?;
-    
+
     let env_rows = stmt.query_map([], |row| {
         Ok(crate::models::EnvKindSize {
             kind: row.get(0)?,
@@ -622,7 +667,8 @@ pub fn get_storage_analytics(conn: &Connection) -> Result<crate::models::Storage
     }
 
     // Project types space
-    let mut stmt = conn.prepare("SELECT project_types, total_size_bytes FROM projects WHERE is_archived = 0")?;
+    let mut stmt =
+        conn.prepare("SELECT project_types, total_size_bytes FROM projects WHERE is_archived = 0")?;
     let proj_rows = stmt.query_map([], |row| {
         let types_str: String = row.get(0)?;
         let size: i64 = row.get(1)?;
@@ -640,10 +686,12 @@ pub fn get_storage_analytics(conn: &Connection) -> Result<crate::models::Storage
 
     let mut project_types_storage: Vec<crate::models::ProjectTypeSize> = lang_map
         .into_iter()
-        .map(|(project_type, total_bytes)| crate::models::ProjectTypeSize {
-            project_type,
-            total_bytes,
-        })
+        .map(
+            |(project_type, total_bytes)| crate::models::ProjectTypeSize {
+                project_type,
+                total_bytes,
+            },
+        )
         .collect();
 
     project_types_storage.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes));

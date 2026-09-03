@@ -77,10 +77,24 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onUpdateSetting('archive_directory', archiveDir);
-    await onUpdateSetting('scanner_threads', threads);
-    await onUpdateSetting('auto_scan_interval', autoScanInterval);
-    alert('Settings Saved'); // Simulated Win32 alert
+    const keys: [string, string][] = [
+      ['archive_directory', archiveDir],
+      ['scanner_threads', threads],
+      ['auto_scan_interval', autoScanInterval],
+    ];
+    const errors: string[] = [];
+    for (const [key, value] of keys) {
+      try {
+        await onUpdateSetting(key, value);
+      } catch (err) {
+        errors.push(`${key}: ${err}`);
+      }
+    }
+    if (errors.length > 0) {
+      alert('Failed to save settings:\n' + errors.join('\n'));
+    } else {
+      alert('Settings Saved');
+    }
   };
 
   return (

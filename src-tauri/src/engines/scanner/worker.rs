@@ -42,9 +42,20 @@ pub struct ScanErrorPayload {
 /// be descended into during the main walk (they are measured separately by the
 /// size computation step and contain no sub-projects).
 const SKIP_INSIDE_PROJECT: &[&str] = &[
-    "node_modules", ".venv", "venv", "env", "__pycache__",
-    ".next", ".turbo", "target", ".gradle", "build",
-    ".dart_tool", "vendor", "dist", ".pytest_cache",
+    "node_modules",
+    ".venv",
+    "venv",
+    "env",
+    "__pycache__",
+    ".next",
+    ".turbo",
+    "target",
+    ".gradle",
+    "build",
+    ".dart_tool",
+    "vendor",
+    "dist",
+    ".pytest_cache",
 ];
 
 pub struct ScanWorker;
@@ -70,13 +81,15 @@ impl ScanWorker {
         let scan_root_entry = ScanRoot {
             id: scan_root_id.clone(),
             path: root_path.to_string(),
-            label: target_root.file_name().map(|f| f.to_string_lossy().to_string()),
+            label: target_root
+                .file_name()
+                .map(|f| f.to_string_lossy().to_string()),
             last_scan_started_at: Some(now),
             last_scan_finished_at: None,
             total_projects_found: 0,
             created_at: now,
         };
-        
+
         if let Ok(actual_id) = upsert_scan_root(conn, &scan_root_entry) {
             scan_root_id = actual_id;
         }
@@ -143,7 +156,8 @@ impl ScanWorker {
 
             // Check if this directory is inside an already discovered project root
             // and the directory name is a known "skip" folder (node_modules, target, etc.)
-            let dir_name = path.file_name()
+            let dir_name = path
+                .file_name()
                 .map(|f| f.to_string_lossy().to_string())
                 .unwrap_or_default();
 
@@ -166,7 +180,8 @@ impl ScanWorker {
             project_roots_seen.insert(path.clone());
 
             let canonical_path_str = {
-                let raw = path.canonicalize()
+                let raw = path
+                    .canonicalize()
                     .unwrap_or_else(|_| path.clone())
                     .to_string_lossy()
                     .to_string();
@@ -179,7 +194,8 @@ impl ScanWorker {
             };
 
             let project_id = generate_project_id(&canonical_path_str);
-            let project_name = path.file_name()
+            let project_name = path
+                .file_name()
                 .map(|f| f.to_string_lossy().to_string())
                 .unwrap_or_else(|| "Unknown".to_string());
 
@@ -264,7 +280,10 @@ impl ScanWorker {
             // Compute scores
             let computed_score = calculate_project_score(&project_entity);
 
-            println!("SCANNER DETECTED PROJECT: {} at path: {}", project_entity.name, project_entity.path);
+            println!(
+                "SCANNER DETECTED PROJECT: {} at path: {}",
+                project_entity.name, project_entity.path
+            );
 
             // === Batch DB write inside a transaction ===
             let begin_res = conn.execute("BEGIN", []);
@@ -314,7 +333,11 @@ impl ScanWorker {
             );
 
             // Generate recommendations
-            let recs = generate_recommendations(&project_entity, &env_entities, computed_score.star_rating);
+            let recs = generate_recommendations(
+                &project_entity,
+                &env_entities,
+                computed_score.star_rating,
+            );
             for rec in recs {
                 let _ = conn.execute(
                     "INSERT INTO recommendations (

@@ -17,7 +17,8 @@ pub fn generate_recommendations(
 
     // 1. Environment cleanup recommendations (for inactive or large regenerable envs)
     for env in environments {
-        if env.is_regenerable && env.size_bytes > 50 * 1024 * 1024 { // > 50MB
+        if env.is_regenerable && env.size_bytes > 50 * 1024 * 1024 {
+            // > 50MB
             if star_rating <= 2 || days_inactive >= 60 {
                 let folder_name = std::path::Path::new(&env.path)
                     .file_name()

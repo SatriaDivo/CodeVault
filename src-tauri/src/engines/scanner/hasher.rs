@@ -17,7 +17,15 @@ pub fn calculate_manifest_hash(dir: &Path, manifest_files: &[String]) -> Option<
     }
 
     // Also check lockfiles
-    for lockfile in &["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "Cargo.lock", "poetry.lock", "pubspec.lock"] {
+    for lockfile in &[
+        "package-lock.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "bun.lockb",
+        "Cargo.lock",
+        "poetry.lock",
+        "pubspec.lock",
+    ] {
         let lock_path = dir.join(lockfile);
         if lock_path.exists() {
             if let Ok(bytes) = fs::read(&lock_path) {

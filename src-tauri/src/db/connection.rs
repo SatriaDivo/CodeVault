@@ -27,14 +27,14 @@ fn dirs_or_fallback() -> PathBuf {
 pub fn init_db() -> Result<Connection> {
     let db_path = get_db_path();
     let conn = Connection::open(db_path)?;
-    
+
     // Configure SQLite for high concurrency & performance
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
          PRAGMA foreign_keys = ON;
-         PRAGMA busy_timeout = 5000;"
+         PRAGMA busy_timeout = 5000;",
     )?;
-    
+
     Ok(conn)
 }

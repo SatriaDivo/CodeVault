@@ -48,9 +48,9 @@ pub fn run() {
                     let _ = window.show();
                 }
             }
-            
+
             engines::scheduler::start_scheduler(app.handle().clone());
-            
+
             Ok(())
         })
         .run(tauri::generate_context!())

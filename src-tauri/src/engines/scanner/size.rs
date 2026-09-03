@@ -27,7 +27,8 @@ pub fn compute_project_sizes(project_root: &Path, env_folder_names: &[&str]) -> 
 
     let mut source_total: i64 = 0;
     let mut env_total: i64 = 0;
-    let mut env_size_map: Vec<(String, i64)> = env_path_strings.iter().map(|p| (p.clone(), 0i64)).collect();
+    let mut env_size_map: Vec<(String, i64)> =
+        env_path_strings.iter().map(|p| (p.clone(), 0i64)).collect();
     let mut latest_mtime: i64 = 0;
 
     // Single-pass walk over the project directory
@@ -84,14 +85,21 @@ pub fn compute_project_sizes(project_root: &Path, env_folder_names: &[&str]) -> 
         source_size_bytes: source_total,
         env_size_bytes: env_total,
         env_sizes: env_size_map,
-        last_modified_at: if latest_mtime > 0 { Some(latest_mtime) } else { None },
+        last_modified_at: if latest_mtime > 0 {
+            Some(latest_mtime)
+        } else {
+            None
+        },
     }
 }
 
 /// A fast directory size measurer using jwalk
 pub fn measure_dir_fast(dir: &Path) -> i64 {
     let mut total: i64 = 0;
-    for entry in jwalk::WalkDirGeneric::<((), ())>::new(dir).skip_hidden(false).follow_links(false) {
+    for entry in jwalk::WalkDirGeneric::<((), ())>::new(dir)
+        .skip_hidden(false)
+        .follow_links(false)
+    {
         if let Ok(entry) = entry {
             if !entry.file_type.is_dir() {
                 if let Ok(meta) = entry.metadata() {
