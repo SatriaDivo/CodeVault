@@ -54,6 +54,23 @@ pub fn upsert_scan_root(conn: &Connection, root: &ScanRoot) -> Result<String> {
     Ok(actual_id)
 }
 
+pub fn seed_scan_root(conn: &Connection, root: &ScanRoot) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO scan_roots (id, path, label, last_scan_started_at, last_scan_finished_at, total_projects_found, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            root.id,
+            root.path,
+            root.label,
+            root.last_scan_started_at,
+            root.last_scan_finished_at,
+            root.total_projects_found,
+            root.created_at
+        ],
+    )?;
+    Ok(())
+}
+
 pub fn upsert_project(conn: &Connection, project: &Project) -> Result<String> {
     let types_json =
         serde_json::to_string(&project.project_types).unwrap_or_else(|_| "[]".to_string());

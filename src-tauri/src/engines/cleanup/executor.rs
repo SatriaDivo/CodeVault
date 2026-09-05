@@ -85,7 +85,7 @@ pub fn execute_cleanup_action(
             // We use a local Result<(), String> for the transaction body so we can
             // use the `?` operator. On error, the tx is dropped (rollback).
             let tx_result: Result<(), String> = (|| {
-                let mut tx = conn
+                let tx = conn
                     .transaction()
                     .map_err(|e| format!("BEGIN tx failed: {}", e))?;
 
@@ -182,7 +182,7 @@ mod tests {
         .unwrap();
 
         // Successful write
-        let mut tx = conn.transaction().unwrap();
+        let tx = conn.transaction().unwrap();
         tx.execute("INSERT INTO t (id, name) VALUES (?1, ?1)", params![10])
             .unwrap();
         // Drop without commit -> rollback
@@ -217,7 +217,7 @@ mod tests {
         conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL);")
             .unwrap();
 
-        let mut tx = conn.transaction().unwrap();
+        let tx = conn.transaction().unwrap();
         tx.execute("INSERT INTO t VALUES (1, 'a')", []).unwrap();
 
         // Second insert violates PRIMARY KEY; tx is now in an aborted state

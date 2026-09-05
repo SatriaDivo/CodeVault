@@ -8,6 +8,7 @@ use crate::db::queries::{
 use crate::engines::analyzer::recommendation::generate_recommendations;
 use crate::engines::analyzer::scorer::calculate_project_score;
 use crate::models::{Environment, Project, ScanRoot};
+use crate::utils::path_security::is_drive_partition;
 use chrono::Utc;
 use rusqlite::{params, Connection};
 use std::collections::HashSet;
@@ -72,31 +73,77 @@ impl ScanWorker {
         let target_root = Path::new(root_path);
 
         if !target_root.exists() {
-            return Err(format!("Path does not exist: {}", root_path));
+            let err_msg = format!("Path does not exist: {}", root_path);
+            if let Some(ref handle) = app_handle {
+                let _ = handle.emit(
+                    "scan:error",
+                    ScanErrorPayload {
+                        message: err_msg.clone(),
+                        path: root_path.to_string(),
+                    },
+                );
+            }
+            return Err(err_msg);
+        }
+
+        // Emit initial scan:progress event immediately so UI shows "0 files scanned"
+        if let Some(ref handle) = app_handle {
+            let _ = handle.emit(
+                "scan:progress",
+                ScanProgressPayload {
+                    files_scanned: 0,
+                    projects_found: 0,
+                    current_path: root_path.to_string(),
+                },
+            );
         }
 
         let now = Utc::now().timestamp();
-        let mut scan_root_id = Ulid::new().to_string();
+        let is_partition = is_drive_partition(root_path);
 
-        let scan_root_entry = ScanRoot {
-            id: scan_root_id.clone(),
-            path: root_path.to_string(),
-            label: target_root
-                .file_name()
-                .map(|f| f.to_string_lossy().to_string()),
-            last_scan_started_at: Some(now),
-            last_scan_finished_at: None,
-            total_projects_found: 0,
-            created_at: now,
-        };
+        let mut scan_root_id: Option<String> = None;
 
-        if let Ok(actual_id) = upsert_scan_root(conn, &scan_root_entry) {
-            scan_root_id = actual_id;
+        if is_partition {
+            // Automatically save/update partition roots into scan_roots
+            let mut id = Ulid::new().to_string();
+            let label = format!("Local Disk ({})", root_path.trim_end_matches('\\'));
+            let scan_root_entry = ScanRoot {
+                id: id.clone(),
+                path: root_path.to_string(),
+                label: Some(label),
+                last_scan_started_at: Some(now),
+                last_scan_finished_at: None,
+                total_projects_found: 0,
+                created_at: now,
+            };
+            if let Ok(actual_id) = upsert_scan_root(conn, &scan_root_entry) {
+                id = actual_id;
+            }
+            scan_root_id = Some(id);
+        } else {
+            // Custom folder: DO NOT store into scan_roots!
+            // Link to parent drive partition's scan_root_id if exists for FK integrity
+            let parent_partition = if root_path.len() >= 2 && root_path.as_bytes()[1] == b':' {
+                format!("{}:\\", &root_path[0..1].to_ascii_uppercase())
+            } else {
+                String::new()
+            };
+            if !parent_partition.is_empty() {
+                scan_root_id = conn
+                    .query_row(
+                        "SELECT id FROM scan_roots WHERE LOWER(path) = LOWER(?1) LIMIT 1",
+                        params![parent_partition],
+                        |r| r.get(0),
+                    )
+                    .ok();
+            }
         }
 
         let files_scanned = Arc::new(AtomicUsize::new(0));
         let mut discovered_projects: Vec<(Project, Vec<Environment>, i64)> = Vec::new();
         let mut total_size_sum: i64 = 0;
+        let mut last_emit_instant = Instant::now();
+        let mut last_emitted_projects = 0;
 
         // Use a HashSet for O(1) lookups instead of Vec with linear scan
         let mut project_roots_seen: HashSet<PathBuf> = HashSet::new();
@@ -109,14 +156,30 @@ impl ScanWorker {
             .skip_hidden(false)
             .follow_links(false)
             .process_read_dir(move |_depth, _path, _read_dir_state, children| {
-                // Filter out known ignored OS and VCS directories
+                // Filter out known ignored OS and VCS directories case-insensitively
                 children.retain(|dir_entry_result| {
                     if let Ok(dir_entry) = dir_entry_result {
                         if dir_entry.file_type.is_symlink() {
                             return false;
                         }
                         let name = dir_entry.file_name.to_string_lossy();
-                        !KNOWN_IGNORED_DIRS.contains(&name.as_ref())
+                        let name_lower = name.to_lowercase();
+                        if name_lower == "$recycle.bin"
+                            || name_lower == "system volume information"
+                            || name_lower == "windows"
+                            || name_lower == "program files"
+                            || name_lower == "program files (x86)"
+                            || name_lower == "programdata"
+                            || name_lower == "hiberfil.sys"
+                            || name_lower == "pagefile.sys"
+                            || name_lower == "swapfile.sys"
+                            || name_lower == "dumpstack.log.tmp"
+                            || name_lower.starts_with('$')
+                            || KNOWN_IGNORED_DIRS.iter().any(|d| d.eq_ignore_ascii_case(&name))
+                        {
+                            return false;
+                        }
+                        true
                     } else {
                         false
                     }
@@ -136,8 +199,15 @@ impl ScanWorker {
             let count = files_scanned.fetch_add(1, Ordering::Relaxed);
             let path = entry.path();
 
-            // Emit progress every 500 entries (less frequent = less overhead)
-            if count % 500 == 0 {
+            // Emit progress on time throttle (every 150ms) or when projects found, to give immediate UI response
+            let should_emit = count == 1
+                || count % 100 == 0
+                || discovered_projects.len() > last_emitted_projects
+                || last_emit_instant.elapsed() >= std::time::Duration::from_millis(150);
+
+            if should_emit {
+                last_emit_instant = Instant::now();
+                last_emitted_projects = discovered_projects.len();
                 if let Some(ref handle) = app_handle {
                     let _ = handle.emit(
                         "scan:progress",
@@ -228,7 +298,7 @@ impl ScanWorker {
 
             let project_entity = Project {
                 id: project_id.clone(),
-                scan_root_id: Some(scan_root_id.clone()),
+                scan_root_id: scan_root_id.clone(),
                 path: canonical_path_str.clone(),
                 name: project_name,
                 project_types,
@@ -390,12 +460,16 @@ impl ScanWorker {
             discovered_projects.push((project_entity, env_entities, computed_score.star_rating));
         }
 
-        // Update scan_root record
-        let finished_now = Utc::now().timestamp();
-        let _ = conn.execute(
-            "UPDATE scan_roots SET last_scan_finished_at = ?1, total_projects_found = ?2 WHERE id = ?3",
-            params![finished_now, discovered_projects.len(), scan_root_id],
-        );
+        // Update scan_root record ONLY if it is a partition
+        if is_partition {
+            if let Some(ref s_id) = scan_root_id {
+                let finished_now = Utc::now().timestamp();
+                let _ = conn.execute(
+                    "UPDATE scan_roots SET last_scan_finished_at = ?1, total_projects_found = ?2 WHERE id = ?3",
+                    params![finished_now, discovered_projects.len(), s_id],
+                );
+            }
+        }
 
         let duration_ms = start_time.elapsed().as_millis();
         let payload = ScanCompletePayload {

@@ -9,7 +9,7 @@ use chrono::Utc;
 use tauri::{command, AppHandle, Emitter, State};
 
 #[command]
-pub fn get_recommendations(
+pub async fn get_recommendations(
     state: State<'_, DbState>,
     include_dismissed: Option<bool>,
 ) -> Result<Vec<Recommendation>, String> {
@@ -23,7 +23,7 @@ pub fn get_recommendations(
 /// boundary prevents the confirmation_tokens table from accumulating
 /// poisoned entries.
 #[command]
-pub fn create_confirmation_token(
+pub async fn create_confirmation_token(
     state: State<'_, DbState>,
     action_type: String,
     target_path: String,
@@ -75,7 +75,7 @@ pub fn create_confirmation_token(
 }
 
 #[command]
-pub fn execute_cleanup(
+pub async fn execute_cleanup(
     app: AppHandle,
     state: State<'_, DbState>,
     token: String,
@@ -111,7 +111,7 @@ pub fn execute_cleanup(
 }
 
 #[command]
-pub fn get_cleanup_policies(
+pub async fn get_cleanup_policies(
     state: State<'_, DbState>,
 ) -> Result<Vec<crate::models::CleanupPolicy>, String> {
     let conn = state.lock().map_err(|e| e.to_string())?;
@@ -119,7 +119,7 @@ pub fn get_cleanup_policies(
 }
 
 #[command]
-pub fn add_cleanup_policy(
+pub async fn add_cleanup_policy(
     state: State<'_, DbState>,
     token: Option<String>,
     name: String,
@@ -156,7 +156,7 @@ pub fn add_cleanup_policy(
 }
 
 #[command]
-pub fn delete_cleanup_policy(
+pub async fn delete_cleanup_policy(
     state: State<'_, DbState>,
     token: Option<String>,
     id: String,

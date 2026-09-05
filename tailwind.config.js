@@ -4,7 +4,7 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
-  darkMode: false, // Force light mode for Win32 classic look
+  darkMode: 'media',
   theme: {
     extend: {
       colors: {
@@ -24,7 +24,7 @@ export default {
         mono: ['Consolas', 'monospace'],
       },
       fontSize: {
-        'win32': ['12px', '1.2'], // Standard 9pt Windows font size
+        'win32': ['12px', '1.2'],
       },
       spacing: {
         '0': '0px',

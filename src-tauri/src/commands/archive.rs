@@ -7,7 +7,7 @@ use rusqlite::params;
 use tauri::{command, AppHandle, Emitter, State};
 
 #[command]
-pub fn create_archive(
+pub async fn create_archive(
     app: AppHandle,
     state: State<'_, DbState>,
     token: String,
@@ -35,7 +35,7 @@ pub fn create_archive(
     // project_id=project_B to archive a different (or unauthorized) project.
     let project_path: Option<String> = conn
         .query_row(
-            "SELECT project_path FROM projects WHERE id = ?1",
+            "SELECT path FROM projects WHERE id = ?1",
             params![project_id],
             |row| row.get(0),
         )
@@ -109,13 +109,13 @@ fn create_project_archive_with_dedicated_conn(
 }
 
 #[command]
-pub fn get_archives(state: State<'_, DbState>) -> Result<Vec<ArchiveRecord>, String> {
+pub async fn get_archives(state: State<'_, DbState>) -> Result<Vec<ArchiveRecord>, String> {
     let conn = state.lock().map_err(|e| e.to_string())?;
     query_archives(&conn).map_err(|e| e.to_string())
 }
 
 #[command]
-pub fn restore_project(
+pub async fn restore_project(
     app: AppHandle,
     state: State<'_, DbState>,
     token: String,

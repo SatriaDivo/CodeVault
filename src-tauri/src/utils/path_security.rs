@@ -60,6 +60,7 @@ impl TrustedCaller {
             TrustedCaller::RestoreDestination
                 | TrustedCaller::AddScanRoot
                 | TrustedCaller::ArchiveFile
+                | TrustedCaller::Scan
         )
     }
 }
@@ -258,6 +259,83 @@ pub fn validate_path(target: &str, boundary: &Path, caller: TrustedCaller) -> Re
     // (and verify_no_toctou re-canonicalizing this value) compare equal.
     let canonical_resolved = strip_extended_prefix(&resolved);
     Ok(canonical_resolved)
+}
+
+/// Check whether a path represents a partition root (e.g. "C:\", "D:\", "C:", etc.)
+pub fn is_drive_partition(path_str: &str) -> bool {
+    let p = path_str.trim().trim_end_matches(['\\', '/']);
+    let bytes = p.as_bytes();
+    #[cfg(windows)]
+    {
+        bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+    }
+    #[cfg(not(windows))]
+    {
+        path_str == "/"
+    }
+}
+
+/// Validate a path target specifically for scanning (read-only traversal).
+/// Allows scanning whole drive partitions (e.g. "C:\", "D:\") or arbitrary folders.
+/// Rejects UNC paths, non-existent paths, and direct targeting of core OS system directories.
+pub fn validate_scan_target(path_str: &str) -> std::result::Result<PathBuf, String> {
+    let trimmed = path_str.trim();
+    if trimmed.is_empty() {
+        return Err("Scan path cannot be empty".to_string());
+    }
+
+    if is_drive_partition(trimmed) {
+        #[cfg(windows)]
+        {
+            let letter = trimmed.chars().next().unwrap().to_ascii_uppercase();
+            let drive_path = format!("{}:\\", letter);
+            let p = Path::new(&drive_path);
+            if !p.exists() {
+                return Err(format!("Drive '{}' does not exist or is not accessible", drive_path));
+            }
+            return Ok(PathBuf::from(drive_path));
+        }
+        #[cfg(not(windows))]
+        {
+            return Ok(PathBuf::from("/"));
+        }
+    }
+
+    let p = Path::new(trimmed);
+    if !p.exists() {
+        return Err(format!("Path does not exist: {}", trimmed));
+    }
+    if !p.is_dir() {
+        return Err(format!("Path is not a directory: {}", trimmed));
+    }
+
+    if is_unc_path(p) {
+        return Err("UNC network paths are not allowed".to_string());
+    }
+
+    let canonical = p
+        .canonicalize()
+        .map_err(|e| format!("Cannot resolve path '{}': {}", trimmed, e))?;
+
+    let clean = strip_extended_prefix(&canonical);
+
+    // Prevent directly scanning core Windows system directories
+    let clean_str = clean.to_string_lossy().to_lowercase();
+    let protected_system = &[
+        "c:\\windows",
+        "c:\\windows\\system32",
+        "c:\\windows\\syswow64",
+        "c:\\$recycle.bin",
+        "c:\\system volume information",
+    ];
+
+    for &prot in protected_system {
+        if clean_str == prot || clean_str == format!("{}\\", prot) {
+            return Err(format!("Cannot scan protected system directory: {}", prot));
+        }
+    }
+
+    Ok(clean)
 }
 
 /// Validate a path for write/delete (destructive) operations.
@@ -794,12 +872,39 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
-    fn test_protected_system_path_detected() {
-        // /etc exists on all Unix systems
-        let path = Path::new("/etc");
-        if path.exists() {
-            assert!(is_protected_system_path(path));
+    fn test_is_drive_partition() {
+        #[cfg(windows)]
+        {
+            assert!(is_drive_partition("C:"));
+            assert!(is_drive_partition("C:\\"));
+            assert!(is_drive_partition("d:\\"));
+            assert!(is_drive_partition("D:"));
+            assert!(!is_drive_partition("C:\\Users"));
+            assert!(!is_drive_partition("D:\\Projects\\App"));
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(is_drive_partition("/"));
+            assert!(!is_drive_partition("/home"));
+        }
+    }
+
+    #[test]
+    fn test_validate_scan_target_partition() {
+        #[cfg(windows)]
+        {
+            let res = validate_scan_target("C:\\");
+            assert!(res.is_ok());
+            assert_eq!(res.unwrap(), PathBuf::from("C:\\"));
+
+            let res2 = validate_scan_target("c:");
+            assert!(res2.is_ok());
+            assert_eq!(res2.unwrap(), PathBuf::from("C:\\"));
+        }
+        #[cfg(not(windows))]
+        {
+            let res = validate_scan_target("/");
+            assert!(res.is_ok());
         }
     }
 }

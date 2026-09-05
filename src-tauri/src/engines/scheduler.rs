@@ -1,10 +1,10 @@
 use crate::db::connection::init_db;
 use crate::db::queries;
 use crate::engines::scanner::worker::ScanWorker;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 
 pub fn start_scheduler(app: AppHandle) {

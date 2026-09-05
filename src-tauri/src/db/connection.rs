@@ -36,6 +36,11 @@ pub fn init_db() -> Result<Connection> {
          PRAGMA busy_timeout = 10000;",
     )?;
 
+    // Force WAL checkpoint to release stale locks from a previous crash.
+    // TRUNCATE mode checkpoints all frames back into the main DB file and
+    // then truncates the WAL file to zero bytes, which releases file locks.
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+
     Ok(conn)
 }
 

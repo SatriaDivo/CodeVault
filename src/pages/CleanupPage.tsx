@@ -75,4 +75,3 @@ export const CleanupPage: React.FC<CleanupPageProps> = ({
     </div>
   );
 };
-

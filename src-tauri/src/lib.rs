@@ -8,10 +8,54 @@ use db::{init_db, run_migrations};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
+/// Try to initialize the database with retries.
+/// This handles the case where a previous crashed instance still holds a lock
+/// on the DB file, or the WAL journal hasn't been fully checkpointed.
+fn init_db_with_retry(max_retries: u32) -> rusqlite::Connection {
+    let mut last_err = None;
+    for attempt in 0..max_retries {
+        match init_db() {
+            Ok(conn) => {
+                match run_migrations(&conn) {
+                    Ok(()) => return conn,
+                    Err(e) => {
+                        eprintln!(
+                            "[codevault] Migration failed (attempt {}/{}): {}",
+                            attempt + 1,
+                            max_retries,
+                            e
+                        );
+                        last_err = Some(format!("Migration: {}", e));
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!(
+                    "[codevault] DB init failed (attempt {}/{}): {}",
+                    attempt + 1,
+                    max_retries,
+                    e
+                );
+                last_err = Some(format!("Init: {}", e));
+            }
+        }
+        if attempt + 1 < max_retries {
+            let delay = std::time::Duration::from_millis(500 * (attempt as u64 + 1));
+            eprintln!("[codevault] Retrying in {}ms...", delay.as_millis());
+            std::thread::sleep(delay);
+        }
+    }
+    panic!(
+        "Failed to initialize CodeVault database after {} attempts. Last error: {}",
+        max_retries,
+        last_err.unwrap_or_else(|| "unknown".to_string())
+    );
+}
+
 pub fn run() {
-    // 1. Initialize SQLite Database and run initial migrations
-    let conn = init_db().expect("Failed to initialize CodeVault SQLite database");
-    run_migrations(&conn).expect("Failed to run database migrations");
+    // 1. Initialize SQLite Database with retry logic.
+    //    Retries handle stale locks from previously crashed instances.
+    let conn = init_db_with_retry(3);
     let db_state = Arc::new(Mutex::new(conn));
 
     // 2. Build Tauri application
@@ -42,12 +86,8 @@ pub fn run() {
             commands::analytics::get_storage_analytics,
         ])
         .setup(|app| {
-            #[cfg(debug_assertions)]
-            {
-                if let Some(window) = app.get_webview_window("main") {
-                    // Window ready in debug mode
-                    let _ = window.show();
-                }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
             }
 
             engines::scheduler::start_scheduler(app.handle().clone());

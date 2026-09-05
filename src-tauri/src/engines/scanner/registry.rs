@@ -200,7 +200,7 @@ pub fn global() -> &'static ScanRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering as AOrd};
+    use std::sync::atomic::Ordering as AOrd;
     use std::time::Duration;
 
     fn make_reg(cap: usize) -> ScanRegistry {

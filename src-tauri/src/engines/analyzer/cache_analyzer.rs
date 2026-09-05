@@ -4,10 +4,19 @@ use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-pub fn analyze_global_caches() -> Vec<GlobalCache> {
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+static CACHED_GLOBAL_CACHES: Mutex<Option<(Instant, Vec<GlobalCache>)>> = Mutex::new(None);
+static IS_ANALYZING_CACHES: AtomicBool = AtomicBool::new(false);
+
+/// Synchronously compute global caches without caching.
+/// Only called from background threads.
+pub fn compute_global_caches_direct() -> Vec<GlobalCache> {
     let mut caches = Vec::new();
 
-    let mut userprofile = std::env::var_os("USERPROFILE")
+    let userprofile = std::env::var_os("USERPROFILE")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
 
@@ -77,6 +86,41 @@ pub fn analyze_global_caches() -> Vec<GlobalCache> {
     }
 
     caches
+}
+
+/// Non-blocking global caches query.
+/// Returns immediately (0ms). If cache is fresh (< 5 min), returns cached data.
+/// If cache is empty or stale, spawns a background thread to compute and returns
+/// previously cached data or empty Vec on first launch, ensuring the app NEVER hangs.
+pub fn analyze_global_caches() -> Vec<GlobalCache> {
+    // 1. Check if cached and fresh
+    if let Ok(guard) = CACHED_GLOBAL_CACHES.lock() {
+        if let Some((timestamp, ref caches)) = *guard {
+            if timestamp.elapsed() < Duration::from_secs(300) {
+                return caches.clone();
+            }
+        }
+    }
+
+    // 2. Spawn background worker if not already running
+    if !IS_ANALYZING_CACHES.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(|| {
+            let fresh_caches = compute_global_caches_direct();
+            if let Ok(mut guard) = CACHED_GLOBAL_CACHES.lock() {
+                *guard = Some((Instant::now(), fresh_caches));
+            }
+            IS_ANALYZING_CACHES.store(false, Ordering::SeqCst);
+        });
+    }
+
+    // 3. Return stale cached data if available
+    if let Ok(guard) = CACHED_GLOBAL_CACHES.lock() {
+        if let Some((_, ref caches)) = *guard {
+            return caches.clone();
+        }
+    }
+
+    Vec::new()
 }
 
 pub fn get_node_manifests(conn: &Connection) -> Vec<String> {

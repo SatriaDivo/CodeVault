@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
 
 pub struct ProjectSizeResult {
     pub total_size_bytes: i64,

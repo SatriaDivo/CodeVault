@@ -1,14 +1,42 @@
 use crate::db::connection::{get_db_path, DbState};
-use crate::db::queries::{get_scan_roots as query_scan_roots, upsert_scan_root};
+use crate::db::queries::{get_scan_roots as query_scan_roots, seed_scan_root, upsert_scan_root};
 use crate::engines::scanner::registry::{global as registry, ScanHandle, ScanId};
 use crate::engines::scanner::worker::ScanWorker;
 use crate::models::ScanRoot;
-use crate::utils::path_security::{get_trusted_workspace_root, validate_path, TrustedCaller};
+use crate::utils::path_security::validate_scan_target;
 use chrono::Utc;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tauri::{command, AppHandle, State};
 use ulid::Ulid;
+
+pub fn detect_system_drives() -> Vec<String> {
+    let mut drives = Vec::new();
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetLogicalDrives() -> u32;
+            fn GetDriveTypeW(lpRootPathName: *const u16) -> u32;
+        }
+        let mask = unsafe { GetLogicalDrives() };
+        for i in 0..26 {
+            if (mask & (1 << i)) != 0 {
+                let letter = (b'A' + i as u8) as char;
+                let root: Vec<u16> = format!("{}:\\\0", letter).encode_utf16().collect();
+                let drive_type = unsafe { GetDriveTypeW(root.as_ptr()) };
+                // 2 = DRIVE_REMOVABLE, 3 = DRIVE_FIXED, 4 = DRIVE_REMOTE, 6 = DRIVE_RAMDISK
+                if drive_type == 2 || drive_type == 3 || drive_type == 4 || drive_type == 6 {
+                    drives.push(format!("{}:\\", letter));
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        drives.push("/".to_string());
+    }
+    drives
+}
 
 #[command]
 pub async fn start_scan(
@@ -16,11 +44,8 @@ pub async fn start_scan(
     root_path: String,
     force_full: Option<bool>,
 ) -> Result<String, String> {
-    // SECURITY: Validate path is within trusted workspace BEFORE acquiring a
-    // concurrency slot. We don't want to leak slot accounting on invalid input.
-    let trusted_root = get_trusted_workspace_root();
-    validate_path(&root_path, &trusted_root, TrustedCaller::Scan)
-        .map_err(|e| format!("Scan root validation failed: {}", e))?;
+    let validated = validate_scan_target(&root_path)?;
+    let canonical_root = validated.to_string_lossy().to_string();
 
     let reg = registry();
     let permit = reg
@@ -38,10 +63,8 @@ pub async fn start_scan(
         let cancel = cancel.clone();
         let id_for_finish = id.clone();
         let _permit_for_lifetime = permit;
+        let scan_path = canonical_root.clone();
         move || {
-            // Catching panics keeps the registry bookkeeping consistent and
-            // ensures the panic is logged instead of silently killing the
-            // worker thread.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let db_path = get_db_path();
                 let conn = match rusqlite::Connection::open(&db_path) {
@@ -57,7 +80,7 @@ pub async fn start_scan(
                      PRAGMA foreign_keys = ON;
                      PRAGMA busy_timeout = 10000;",
                 );
-                ScanWorker::run_scan(Some(app), &conn, &root_path, is_force, cancel)
+                ScanWorker::run_scan(Some(app), &conn, &scan_path, is_force, cancel)
             }));
             if let Err(panic_payload) = result {
                 eprintln!(
@@ -85,29 +108,40 @@ pub fn cancel_scan(scan_id: String) -> Result<bool, String> {
 }
 
 #[command]
-pub fn get_scan_roots(state: State<'_, DbState>) -> Result<Vec<ScanRoot>, String> {
+pub async fn get_scan_roots(state: State<'_, DbState>) -> Result<Vec<ScanRoot>, String> {
+    let drives = detect_system_drives();
     let conn = state.lock().map_err(|e| e.to_string())?;
+    let now = Utc::now().timestamp();
+    for drive in &drives {
+        let drive_label = format!("Local Disk ({})", drive.trim_end_matches('\\'));
+        let root = ScanRoot {
+            id: Ulid::new().to_string(),
+            path: drive.clone(),
+            label: Some(drive_label),
+            last_scan_started_at: None,
+            last_scan_finished_at: None,
+            total_projects_found: 0,
+            created_at: now,
+        };
+        let _ = seed_scan_root(&conn, &root);
+    }
     query_scan_roots(&conn).map_err(|e| e.to_string())
 }
 
 #[command]
-pub fn add_scan_root(
+pub async fn add_scan_root(
     state: State<'_, DbState>,
     path: String,
     label: Option<String>,
 ) -> Result<ScanRoot, String> {
-    // SECURITY: Validate path is within trusted workspace before storing
-    // allow_absolute=true because users select paths via OS folder picker (returns absolute)
-    // But the canonicalized absolute path must still be within the trusted workspace
-    let trusted_root = get_trusted_workspace_root();
-    validate_path(&path, &trusted_root, TrustedCaller::AddScanRoot)
-        .map_err(|e| format!("Scan root path validation failed: {}\nPath must be inside your CodeVault Projects directory.", e))?;
+    let validated = validate_scan_target(&path)?;
+    let clean_path = validated.to_string_lossy().to_string();
 
     let conn = state.lock().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let root = ScanRoot {
         id: Ulid::new().to_string(),
-        path,
+        path: clean_path,
         label,
         last_scan_started_at: None,
         last_scan_finished_at: None,
@@ -119,20 +153,23 @@ pub fn add_scan_root(
 }
 
 #[command]
-pub fn get_system_drives() -> Result<Vec<String>, String> {
-    let mut drives = Vec::new();
-    #[cfg(windows)]
-    {
-        for i in b'A'..=b'Z' {
-            let path = format!("{}:\\", i as char);
-            if std::path::Path::new(&path).exists() {
-                drives.push(path);
-            }
+pub async fn get_system_drives(state: State<'_, DbState>) -> Result<Vec<String>, String> {
+    let drives = detect_system_drives();
+    if let Ok(conn) = state.lock() {
+        let now = Utc::now().timestamp();
+        for drive in &drives {
+            let drive_label = format!("Local Disk ({})", drive.trim_end_matches('\\'));
+            let root = ScanRoot {
+                id: Ulid::new().to_string(),
+                path: drive.clone(),
+                label: Some(drive_label),
+                last_scan_started_at: None,
+                last_scan_finished_at: None,
+                total_projects_found: 0,
+                created_at: now,
+            };
+            let _ = seed_scan_root(&conn, &root);
         }
-    }
-    #[cfg(not(windows))]
-    {
-        drives.push("/".to_string());
     }
     Ok(drives)
 }

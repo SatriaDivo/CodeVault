@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Win32TitleBar } from './components/win32/Win32TitleBar';
 import { Win32MenuBar } from './components/win32/Win32MenuBar';
 import { Win32TopPanel } from './components/win32/Win32TopPanel';
@@ -79,7 +79,6 @@ export function App() {
       setStats(fetchedStats || null);
       let finalRecs = fetchedRecs || [];
       if (filterPrefix) {
-        // filter out recommendations that do not belong to the current scan root
         finalRecs = finalRecs.filter(r => r.target_path.toLowerCase().startsWith(filterPrefix.toLowerCase()));
       }
       setRecommendations(finalRecs);
@@ -89,7 +88,7 @@ export function App() {
     } catch (err) {
       console.error('Failed to load workspace data:', err);
     }
-  }, []); // Empty dependency array, reads from ref
+  }, []);
 
   // Event Subscriptions - Run once on mount
   useEffect(() => {
@@ -97,6 +96,7 @@ export function App() {
 
     let unlistenProgress: (() => void) | undefined;
     let unlistenComplete: (() => void) | undefined;
+    let unlistenError: (() => void) | undefined;
     let unlistenCleanup: (() => void) | undefined;
     let unlistenArchive: (() => void) | undefined;
 
@@ -113,6 +113,12 @@ export function App() {
         refreshAllData();
       });
 
+      unlistenError = await tauriListen<{ message: string; path: string }>('scan:error', (payload) => {
+        setIsScanning(false);
+        setScanProgress(null);
+        alert(`Scan failed on ${payload.path}: ${payload.message}`);
+      });
+
       unlistenCleanup = await tauriListen('cleanup:complete', () => {
         refreshAllData();
       });
@@ -127,6 +133,7 @@ export function App() {
     return () => {
       if (unlistenProgress) unlistenProgress();
       if (unlistenComplete) unlistenComplete();
+      if (unlistenError) unlistenError();
       if (unlistenCleanup) unlistenCleanup();
       if (unlistenArchive) unlistenArchive();
     };
@@ -134,14 +141,23 @@ export function App() {
 
   // Start Workspace Scan
   const handleStartScan = async (rootPath: string) => {
+    if (!rootPath || !rootPath.trim()) return;
+    const cleanPath = rootPath.trim();
     setIsScanning(true);
     setHasEverScanned(true);
     setProjects([]);
     setStats(null);
     setRecommendations([]);
-    setScanProgress(null);
-    setCurrentScanPath(rootPath);
-    await tauriInvoke('start_scan', { rootPath, forceFull: false });
+    setScanProgress({ files_scanned: 0, projects_found: 0, current_path: cleanPath });
+    setCurrentScanPath(cleanPath);
+    try {
+      await tauriInvoke('start_scan', { rootPath: cleanPath, forceFull: false });
+    } catch (err: any) {
+      console.error('Failed to start scan:', err);
+      setIsScanning(false);
+      setScanProgress(null);
+      alert(`Scan failed to start: ${err?.message || err}`);
+    }
   };
 
   // Settings Handlers
@@ -157,15 +173,15 @@ export function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen bg-win32-bg text-win32-text font-sans text-win32 overflow-hidden select-none border border-win32-borderLight">
-      <Win32Dialog 
-        isOpen={dialogOpen} 
-        title="Confirm Action" 
-        message={dialogMessage} 
+      <Win32Dialog
+        isOpen={dialogOpen}
+        title="Confirm Action"
+        message={dialogMessage}
         onConfirm={() => {
           if (dialogOnConfirm) dialogOnConfirm();
           setDialogOpen(false);
-        }} 
-        onCancel={() => setDialogOpen(false)} 
+        }}
+        onCancel={() => setDialogOpen(false)}
       />
       {/* OS Title Bar */}
       <Win32TitleBar />
@@ -174,7 +190,7 @@ export function App() {
       <Win32MenuBar />
 
       {/* Top Panel (WizTree Toolbar Clone) */}
-      <Win32TopPanel 
+      <Win32TopPanel
         scanRoots={scanRoots}
         stats={hasEverScanned ? stats : null}
         onScan={handleStartScan}
@@ -184,7 +200,7 @@ export function App() {
       {/* Main Content Area (Tabbed) */}
       <div className="flex flex-col flex-1 mt-[2px] mx-[2px] mb-[2px] min-h-0">
         <Win32Tabs activeTab={activeTab} onChange={setActiveTab} />
-        
+
         {/* Tab Content Container */}
         <div className="flex-1 bg-white win32-border-inset p-0 overflow-hidden relative z-0 flex flex-col min-h-0">
           {activeTab === 'tree' && <TreeViewTab projects={hasEverScanned ? projects : []} stats={hasEverScanned ? stats : null} isScanning={isScanning} scanProgress={scanProgress} />}
@@ -195,23 +211,23 @@ export function App() {
                   setDialogMessage(`Are you sure you want to clean up ${rec.project_name}?`);
                   setDialogOnConfirm(() => async () => {
                     try {
-                      const tokenData = await tauriInvoke('create_confirmation_token', { 
-                        actionType: rec.action_type, 
-                        targetPath: rec.target_path 
+                      const tokenData = await tauriInvoke('create_confirmation_token', {
+                        actionType: rec.action_type,
+                        targetPath: rec.target_path
                       }) as any;
-                      
+
                       let result;
                       if (rec.action_type === 'archive_project') {
-                        result = await tauriInvoke('create_archive', { 
+                        result = await tauriInvoke('create_archive', {
                           token: tokenData.token,
                           projectId: rec.project_id
                         }) as any;
                       } else {
-                        result = await tauriInvoke('execute_cleanup', { 
-                          token: tokenData.token 
+                        result = await tauriInvoke('execute_cleanup', {
+                          token: tokenData.token
                         }) as any;
                       }
-                      
+
                       if (!result.success) {
                         console.error('Cleanup failed:', result.error);
                         alert('Cleanup failed: ' + result.error);
@@ -227,8 +243,8 @@ export function App() {
           )}
           {activeTab === 'archive' && (
              <div className="p-2 h-full overflow-y-auto">
-                <ArchivePage 
-                  archives={archives} 
+                <ArchivePage
+                  archives={archives}
                   onOpenRestoreModal={(arc) => {
                     setDialogMessage(`Are you sure you want to restore to ${arc.original_path}?`);
                     setDialogOnConfirm(() => async () => {
@@ -237,7 +253,7 @@ export function App() {
                           actionType: 'restore_project',
                           targetPath: arc.original_path
                         }) as any;
-                        
+
                         const result = await tauriInvoke('restore_project', {
                           token: tokenData.token,
                           archiveId: arc.id,
@@ -254,7 +270,7 @@ export function App() {
                       }
                     });
                     setDialogOpen(true);
-                  }} 
+                  }}
                 />
              </div>
           )}
@@ -265,11 +281,11 @@ export function App() {
           )}
           {activeTab === 'settings' && (
              <div className="p-2 h-full overflow-y-auto">
-                <SettingsPage 
-                  scanRoots={scanRoots} 
-                  settings={settings} 
-                  onAddScanRoot={handleAddScanRoot} 
-                  onUpdateSetting={handleUpdateSetting} 
+                <SettingsPage
+                  scanRoots={scanRoots}
+                  settings={settings}
+                  onAddScanRoot={handleAddScanRoot}
+                  onUpdateSetting={handleUpdateSetting}
                 />
              </div>
           )}

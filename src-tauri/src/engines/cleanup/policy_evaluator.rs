@@ -1,5 +1,4 @@
 use crate::db::queries;
-use crate::models::{CleanupPolicy, Environment, Project};
 use rusqlite::Connection;
 
 pub fn evaluate_policies(conn: &Connection) -> Result<usize, String> {
@@ -11,7 +10,7 @@ pub fn evaluate_policies(conn: &Connection) -> Result<usize, String> {
     let projects =
         queries::get_projects(conn, None, None, None, None).map_err(|e| e.to_string())?;
 
-    let mut num_actions = 0;
+    let num_actions = 0;
 
     for project_summary in projects {
         if project_summary.is_archived {

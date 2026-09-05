@@ -4,7 +4,7 @@ use crate::models::StorageAnalytics;
 use tauri::State;
 
 #[tauri::command]
-pub fn get_storage_analytics(state: State<'_, DbState>) -> Result<StorageAnalytics, String> {
+pub async fn get_storage_analytics(state: State<'_, DbState>) -> Result<StorageAnalytics, String> {
     // P1/F-702: do not panic on poisoned mutex. Surface as a recoverable error
     // so the frontend can retry instead of killing the IPC channel.
     let conn = state

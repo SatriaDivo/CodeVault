@@ -69,7 +69,7 @@ pub fn create_project_archive(conn: &Connection, project_id: &str) -> ArchiveRes
         },
     );
 
-    let (original_path_str, name, types_json, manifests_json, source_size, total_size) =
+    let (original_path_str, name, types_json, manifests_json, source_size, _total_size) =
         match project_row {
             Ok(data) => data,
             Err(_) => {
@@ -446,7 +446,7 @@ pub(crate) fn verify_archive_on_disk(path: &Path) -> std::io::Result<(usize, u64
         .entries()
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?
     {
-        let mut e =
+        let e =
             entry.map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         // Touch header to force read; ignore content.
         let _ = e.header();

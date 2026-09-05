@@ -7,7 +7,7 @@ use crate::models::{DashboardStats, ProjectDetail, ProjectFilter, ProjectSort, P
 use tauri::{command, State};
 
 #[command]
-pub fn get_projects(
+pub async fn get_projects(
     state: State<'_, DbState>,
     filter: Option<ProjectFilter>,
     sort: Option<ProjectSort>,
@@ -19,7 +19,7 @@ pub fn get_projects(
 }
 
 #[command]
-pub fn get_project_detail(
+pub async fn get_project_detail(
     state: State<'_, DbState>,
     project_id: String,
 ) -> Result<Option<ProjectDetail>, String> {
@@ -28,7 +28,7 @@ pub fn get_project_detail(
 }
 
 #[command]
-pub fn get_dashboard_stats(
+pub async fn get_dashboard_stats(
     state: State<'_, DbState>,
     path_prefix: Option<String>,
 ) -> Result<DashboardStats, String> {
