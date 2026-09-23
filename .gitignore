@@ -37,5 +37,7 @@ cargo-debug.log*
 .agents/
 src-tauri/dist-installer/
 
+.worktrees/
+
 dist-installer/
 target/
